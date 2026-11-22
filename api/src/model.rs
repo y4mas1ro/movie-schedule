@@ -51,7 +51,85 @@ pub struct MovieRow {
     pub genres: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub note_interested: Option<i64>,
+    #[serde(default)]
+    pub note_watched: Option<i64>,
+    #[serde(default)]
+    pub note_memo: Option<String>,
+    #[serde(default)]
+    pub note_updated_at: Option<String>,
 }
+
+/// 自分用のチェック・感想メモ
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    pub interested: bool,
+    pub watched: bool,
+    pub memo: Option<String>,
+    pub updated_at: String,
+}
+
+pub const MAX_MEMO_CHARS: usize = 2000;
+
+/// PUT /api/movies/:id/note のリクエスト。省略した項目は false / null として保存する
+#[derive(Debug, Clone, Deserialize)]
+pub struct NoteInput {
+    #[serde(default)]
+    pub interested: bool,
+    #[serde(default)]
+    pub watched: bool,
+    #[serde(default)]
+    pub memo: Option<String>,
+}
+
+impl NoteInput {
+    /// memo の前後空白を除去し、空なら null、上限文字数を超えたらエラー
+    pub fn normalize(mut self) -> Result<Self, String> {
+        self.memo = self
+            .memo
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty());
+        if let Some(m) = &self.memo {
+            if m.chars().count() > MAX_MEMO_CHARS {
+                return Err(format!("memo must be at most {MAX_MEMO_CHARS} characters"));
+            }
+        }
+        Ok(self)
+    }
+}
+
+/// D1 から読み出した movie_notes の行
+#[derive(Debug, Clone, Deserialize)]
+pub struct NoteRow {
+    pub interested: i64,
+    pub watched: i64,
+    pub memo: Option<String>,
+    pub updated_at: String,
+}
+
+impl From<NoteRow> for Note {
+    fn from(r: NoteRow) -> Self {
+        Note {
+            interested: r.interested != 0,
+            watched: r.watched != 0,
+            memo: r.memo,
+            updated_at: r.updated_at,
+        }
+    }
+}
+
+/// パスパラメータの作品IDを検証する (正の整数のみ)
+pub fn parse_movie_id(s: &str) -> Option<i64> {
+    s.parse::<i64>().ok().filter(|id| *id > 0)
+}
+
+pub const NOTE_UPSERT_SQL: &str = "INSERT INTO movie_notes (movie_id, interested, watched, memo, updated_at) \
+ VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) \
+ ON CONFLICT (movie_id) DO UPDATE SET \
+ interested = excluded.interested, watched = excluded.watched, memo = excluded.memo, \
+ updated_at = excluded.updated_at \
+ RETURNING interested, watched, memo, updated_at";
 
 /// 一覧APIのレスポンス要素
 #[derive(Debug, Serialize)]
@@ -69,6 +147,8 @@ pub struct Movie {
     /// now_playing | upcoming | ended
     pub status: &'static str,
     pub updated_at: String,
+    /// チェック・メモ。未登録なら null
+    pub note: Option<Note>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,17 +270,20 @@ pub fn list_query(filter: StatusFilter, include_expired: bool, cfg: &ListConfig)
     let run_mod = format!("+{} days", cfg.default_run_days);
 
     let mut sql = String::from(
-        "SELECT id, source, external_id, title, original_title, overview, poster_url, \
-         release_date, end_date, genres, created_at, updated_at FROM movies WHERE 1=1",
+        "SELECT m.id, m.source, m.external_id, m.title, m.original_title, m.overview, m.poster_url, \
+         m.release_date, m.end_date, m.genres, m.created_at, m.updated_at, \
+         n.interested AS note_interested, n.watched AS note_watched, n.memo AS note_memo, \
+         n.updated_at AS note_updated_at \
+         FROM movies m LEFT JOIN movie_notes n ON n.movie_id = m.id WHERE 1=1",
     );
     let mut binds: Vec<String> = Vec::new();
 
     // 上映予定は今日から upcoming_window_days 日先まで
-    sql.push_str(" AND release_date <= ?");
+    sql.push_str(" AND m.release_date <= ?");
     binds.push(upcoming_limit);
 
     if !include_expired {
-        sql.push_str(" AND COALESCE(end_date, date(release_date, ?)) >= ?");
+        sql.push_str(" AND COALESCE(m.end_date, date(m.release_date, ?)) >= ?");
         binds.push(run_mod);
         binds.push(today.clone());
     }
@@ -208,16 +291,16 @@ pub fn list_query(filter: StatusFilter, include_expired: bool, cfg: &ListConfig)
     match filter {
         StatusFilter::All => {}
         StatusFilter::NowPlaying => {
-            sql.push_str(" AND release_date <= ?");
+            sql.push_str(" AND m.release_date <= ?");
             binds.push(today);
         }
         StatusFilter::Upcoming => {
-            sql.push_str(" AND release_date > ?");
+            sql.push_str(" AND m.release_date > ?");
             binds.push(today);
         }
     }
 
-    sql.push_str(" ORDER BY release_date ASC, title ASC");
+    sql.push_str(" ORDER BY m.release_date ASC, m.title ASC");
     (sql, binds)
 }
 
@@ -228,6 +311,12 @@ pub fn to_movie(row: MovieRow, cfg: &ListConfig) -> Movie {
         .as_deref()
         .and_then(|g| serde_json::from_str(g).ok())
         .unwrap_or_default();
+    let note = row.note_updated_at.clone().map(|updated_at| Note {
+        interested: row.note_interested.unwrap_or(0) != 0,
+        watched: row.note_watched.unwrap_or(0) != 0,
+        memo: row.note_memo.clone(),
+        updated_at,
+    });
     Movie {
         id: row.id,
         source: row.source,
@@ -241,6 +330,7 @@ pub fn to_movie(row: MovieRow, cfg: &ListConfig) -> Movie {
         genres,
         status,
         updated_at: row.updated_at,
+        note,
     }
 }
 
@@ -290,6 +380,10 @@ mod tests {
             genres: Some("[\"SF\"]".into()),
             created_at: String::new(),
             updated_at: String::new(),
+            note_interested: None,
+            note_watched: None,
+            note_memo: None,
+            note_updated_at: None,
         }
     }
 
@@ -352,6 +446,55 @@ mod tests {
         let m = to_movie(row("2026-11-01", None), &cfg());
         assert_eq!(m.genres, vec!["SF"]);
         assert_eq!(m.status, "now_playing");
+    }
+
+    #[test]
+    fn to_movie_note() {
+        assert_eq!(to_movie(row("2026-11-01", None), &cfg()).note, None);
+        let mut r = row("2026-11-01", None);
+        r.note_interested = Some(1);
+        r.note_watched = Some(0);
+        r.note_memo = Some("良かった".into());
+        r.note_updated_at = Some("2026-11-22T00:00:00Z".into());
+        let n = to_movie(r, &cfg()).note.unwrap();
+        assert!(n.interested);
+        assert!(!n.watched);
+        assert_eq!(n.memo.as_deref(), Some("良かった"));
+    }
+
+    #[test]
+    fn note_input_normalize() {
+        let n: NoteInput = serde_json::from_str(r#"{"memo":"  メモ  "}"#).unwrap();
+        let n = n.normalize().unwrap();
+        assert!(!n.interested && !n.watched);
+        assert_eq!(n.memo.as_deref(), Some("メモ"));
+
+        let n: NoteInput = serde_json::from_str(r#"{"interested":true,"memo":"   "}"#).unwrap();
+        let n = n.normalize().unwrap();
+        assert!(n.interested);
+        assert_eq!(n.memo, None);
+
+        // 文字数 (バイト数ではない) で判定する
+        let ok = NoteInput { interested: false, watched: false, memo: Some("あ".repeat(MAX_MEMO_CHARS)) };
+        assert!(ok.normalize().is_ok());
+        let ng = NoteInput { interested: false, watched: false, memo: Some("あ".repeat(MAX_MEMO_CHARS + 1)) };
+        assert!(ng.normalize().is_err());
+
+        assert!(serde_json::from_str::<NoteInput>(r#"{"interested":"yes"}"#).is_err());
+    }
+
+    #[test]
+    fn note_row_into_note() {
+        let n: Note = NoteRow { interested: 0, watched: 1, memo: None, updated_at: "t".into() }.into();
+        assert!(!n.interested && n.watched);
+    }
+
+    #[test]
+    fn movie_id_parse() {
+        assert_eq!(parse_movie_id("12"), Some(12));
+        assert_eq!(parse_movie_id("0"), None);
+        assert_eq!(parse_movie_id("-1"), None);
+        assert_eq!(parse_movie_id("abc"), None);
     }
 
     #[test]

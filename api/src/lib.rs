@@ -37,7 +37,7 @@ fn cors(req: &Request, env: &Env) -> Cors {
         .collect();
     let origin = req.headers().get("Origin").ok().flatten();
     let mut c = Cors::new()
-        .with_methods([Method::Get, Method::Post, Method::Options])
+        .with_methods([Method::Get, Method::Post, Method::Put, Method::Options])
         .with_allowed_headers(["Content-Type", "Authorization"])
         .with_max_age(86400);
     if let Some(o) = origin.filter(|o| allowed.iter().any(|a| a == o)) {
@@ -133,6 +133,54 @@ async fn upsert_movies(mut req: Request, ctx: RouteContext<()>) -> Result<Respon
     Response::from_json(&UpsertResponse { upserted: movies.len() })
 }
 
+async fn put_note(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    if !authorized(&req, &ctx.env) {
+        return json_error("unauthorized", 401);
+    }
+    let Some(id) = ctx.param("id").and_then(|s| parse_movie_id(s)) else {
+        return json_error("invalid movie id", 400);
+    };
+    let input: NoteInput = match req.json().await {
+        Ok(b) => b,
+        Err(e) => return json_error(&format!("invalid json: {e}"), 400),
+    };
+    let input = match input.normalize() {
+        Ok(n) => n,
+        Err(e) => return json_error(&e, 400),
+    };
+
+    let db = ctx.env.d1("DB")?;
+    let exists = db
+        .prepare("SELECT id FROM movies WHERE id = ?1")
+        .bind(&[(id as f64).into()])?
+        .first::<serde_json::Value>(None)
+        .await?
+        .is_some();
+    if !exists {
+        return json_error("movie not found", 404);
+    }
+
+    let memo = input
+        .memo
+        .as_deref()
+        .map(Into::into)
+        .unwrap_or(wasm_bindgen::JsValue::NULL);
+    let row = db
+        .prepare(NOTE_UPSERT_SQL)
+        .bind(&[
+            (id as f64).into(),
+            (input.interested as i32).into(),
+            (input.watched as i32).into(),
+            memo,
+        ])?
+        .first::<NoteRow>(None)
+        .await?;
+    match row {
+        Some(r) => Response::from_json(&Note::from(r)),
+        None => json_error("failed to save note", 500),
+    }
+}
+
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let cors = cors(&req, &env);
@@ -143,6 +191,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get("/api/health", |_, _| Response::from_json(&serde_json::json!({ "ok": true })))
         .get_async("/api/movies", list_movies)
         .post_async("/api/movies", upsert_movies)
+        .put_async("/api/movies/:id/note", put_note)
         .run(req, env)
         .await;
     let resp = match resp {

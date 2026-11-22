@@ -39,6 +39,12 @@
           <div class="noimg">No Image</div>
         {/if}
         <div class="body">
+          {#if m.note?.interested || m.note?.watched}
+            <p class="badges">
+              {#if m.note.interested}<span class="badge interested">気になる</span>{/if}
+              {#if m.note.watched}<span class="badge watched">観た</span>{/if}
+            </p>
+          {/if}
           <h2>{m.title}</h2>
           <p class="muted">{m.release_date} 公開{#if m.end_date} 〜 {m.end_date}{/if}</p>
           {#if m.genres.length}<p class="genres">{m.genres.join(' / ')}</p>{/if}
@@ -61,4 +67,8 @@
   .muted { color: var(--muted); font-size: 0.8rem; margin: 0; }
   .genres { font-size: 0.75rem; color: var(--muted); margin: 4px 0 0; }
   .error { color: #dc2626; }
+  .badges { display: flex; gap: 4px; margin: 0 0 4px; }
+  .badge { font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; }
+  .badge.interested { color: var(--accent); }
+  .badge.watched { color: var(--muted); }
 </style>
