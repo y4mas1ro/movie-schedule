@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { fetchMovies, loadApiKey, saveNote, statusLabel, storeApiKey, type Movie } from '../lib/api';
+  import {
+    fetchMovies,
+    loadApiKey,
+    saveNote,
+    statusLabel,
+    storeApiKey,
+    UNCATEGORIZED_LABEL,
+    type Movie,
+  } from '../lib/api';
 
   const MAX_MEMO = 2000;
 
@@ -106,7 +114,7 @@
     <table>
       <thead>
         <tr>
-          <th>状態</th><th>タイトル</th><th>公開日</th><th>終了日</th>
+          <th>状態</th><th>カテゴリー</th><th>タイトル</th><th>公開日</th><th>終了日</th>
           <th>気になる</th><th>観た</th><th>感想メモ</th><th></th>
         </tr>
       </thead>
@@ -115,6 +123,7 @@
           {@const d = drafts[m.id]}
           <tr class={m.status}>
             <td>{statusLabel[m.status]}</td>
+            <td>{m.category?.name ?? UNCATEGORIZED_LABEL}</td>
             <td class="title">{m.title}<br /><span class="muted">{m.source}:{m.external_id}</span></td>
             <td>{m.release_date}</td>
             <td>{m.end_date ?? '—'}</td>
