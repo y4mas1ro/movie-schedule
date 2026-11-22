@@ -42,17 +42,43 @@
 ### `GET /api/health`
 → `{ "ok": true }`
 
-## 初回デプロイ手順
+## デプロイ（Cloudflare の GitHub 連携 / Workers Builds）
+
+モノレポなので、Cloudflare 側で **Worker を2つ** 作り、それぞれ Root directory を指定する。
+リポジトリ直下には wrangler 設定が無いため、Root directory 未指定だと
+`Could not detect a directory containing static files` で失敗する。
+
+### 事前準備（初回のみ・手元で実行）
 ```sh
 cd api
 npx wrangler login
-npx wrangler d1 create movie-schedule      # 出力された database_id を wrangler.toml に記入
-npm run db:migrate:remote
+npx wrangler d1 create movie-schedule      # 出力された database_id を api/wrangler.toml に記入してコミット
+npx wrangler d1 migrations apply movie-schedule --remote
 npx wrangler secret put API_KEY            # 任意の長いランダム文字列
-# wrangler.toml の ALLOWED_ORIGINS に Pages の URL を追加
-npm run deploy
+```
 
-cd ../web
-PUBLIC_API_BASE=https://movie-schedule-api.<account>.workers.dev npm run build
-npx wrangler pages deploy dist --project-name movie-schedule
+### API（movie-schedule-api）
+| 項目 | 値 |
+|---|---|
+| Root directory | `api` |
+| Build command | （空） |
+| Deploy command | `npx wrangler deploy` |
+
+Rust のビルドは `api/wrangler.toml` の `[build]` で実行される（ビルド環境に Rust が無ければ rustup で入れる）。
+デプロイ後、`api/wrangler.toml` の `ALLOWED_ORIGINS` にフロントの URL を追加する。
+
+### フロント（movie-schedule-web）
+| 項目 | 値 |
+|---|---|
+| Root directory | `web` |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Build variables | `PUBLIC_API_BASE` = API の URL（例 `https://movie-schedule-api.<account>.workers.dev`） |
+
+`web/wrangler.jsonc` で `dist/` を静的アセットとして配信する。
+
+## 手元からのデプロイ
+```sh
+cd api && npm run deploy
+cd ../web && PUBLIC_API_BASE=https://movie-schedule-api.<account>.workers.dev npm run deploy
 ```
