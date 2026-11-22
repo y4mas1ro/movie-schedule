@@ -55,7 +55,8 @@
 
   async function save(id: number) {
     const d = drafts[id];
-    if (d.memo.length > MAX_MEMO) {
+    // サーバと同じくコードポイント数で数える (絵文字を2文字と数えない)
+    if ([...d.memo.trim()].length > MAX_MEMO) {
       d.message = `メモは${MAX_MEMO}文字以内にしてください`;
       d.failed = true;
       return;
@@ -120,7 +121,7 @@
             <td><input type="checkbox" bind:checked={d.interested} aria-label="{m.title} 気になる" /></td>
             <td><input type="checkbox" bind:checked={d.watched} aria-label="{m.title} 観た" /></td>
             <td class="memo">
-              <textarea bind:value={d.memo} rows="2" maxlength={MAX_MEMO} aria-label="{m.title} 感想メモ"></textarea>
+              <textarea bind:value={d.memo} rows="2" aria-label="{m.title} 感想メモ"></textarea>
               {#if d.message}<span class={d.failed ? 'error' : 'ok'}>{d.message}</span>{/if}
             </td>
             <td>
