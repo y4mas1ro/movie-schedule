@@ -24,7 +24,7 @@ git checkout -B issue-<N>-<英語の短い説明> origin/main
 
 ## 2. 実装
 - Issue の「完了条件」をチェックリストとして扱い、すべて満たすように実装する。範囲外の改修はしない
-- ロジックは `api/src/model.rs` に寄せてユニットテストを書く。スキーマ変更は `api/migrations/` に新しい連番ファイルを追加
+- ロジックは `api/src/model.rs` に寄せてユニットテストを書く。スキーマ変更は `cd api && npm run db:new -- <説明>` で `api/migrations/` に日時 ID 付きファイルを追加
 - 実装後、自分で確認コマンドを通す
   - `cd api && cargo test && cargo clippy --target wasm32-unknown-unknown -- -D warnings`
   - `cd web && npm ci && npm run check && npm run build`

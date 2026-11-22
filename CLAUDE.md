@@ -7,8 +7,8 @@
 - `api/` … Rust (workers-rs, Wasm) on Cloudflare Workers + D1
   - `src/model.rs` … 型・バリデーション・SQL組み立て。Worker非依存なのでロジックはここに置き、ここでユニットテストする
   - `src/lib.rs` … ルーティングとD1アクセスだけ
-  - `migrations/` … D1マイグレーション。**既存ファイルは編集せず、必ず新しい連番ファイル（`NNNN_説明.sql`）を追加する**。main へのマージ時のデプロイで未適用分だけ自動適用される（適用済みは D1 の `d1_migrations` テーブルで管理）
-  - 番号が他ブランチと重複したら、マージ前に自分の方を次の番号へリネームする
+  - `migrations/` … D1マイグレーション。**既存ファイルは編集せず、必ず新しいファイルを `cd api && npm run db:new -- <説明>` で追加する**（ファイル名は UTC 日時の ID 付き `YYYYMMDDHHMMSS_説明.sql`）。main へのマージ時のデプロイで未適用分だけ ID 順に自動適用される（適用済みは D1 の `d1_migrations` テーブルで管理）
+  - `wrangler d1 migrations create` は4桁連番を振るので使わない
 - `web/` … Astro (静的出力) + Svelte 5 コンポーネント。Cloudflare Pages にデプロイ
 - データ投入は Claude Code のスケジューラが `POST /api/movies` を叩く（手順は `docs/scheduler.md`）
 - Issue からの実装は `.claude/skills/issue-to-pr`（実装→`code-reviewer` エージェントでレビュー→修正を繰り返し→PR）で行う

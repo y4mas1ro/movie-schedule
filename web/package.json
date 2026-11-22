@@ -7,7 +7,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "deploy": "astro build && wrangler deploy"
+    "deploy": "astro build && wrangler deploy",
+    "ci:preview": "echo 'Preview build is disabled for this repository (see README). Skipping.'"
   },
   "dependencies": {
     "@astrojs/svelte": "9.1.6",
