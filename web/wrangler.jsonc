@@ -7,6 +7,8 @@
   "build": {
     "command": "npm run build"
   },
+  // PR ごとのプレビュー (npx wrangler preview) に必要。空でよい
+  "previews": {},
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page"
