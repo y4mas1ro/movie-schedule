@@ -17,6 +17,10 @@ command -v worker-build >/dev/null 2>&1 || cargo install -q worker-build
 worker-build --release
 """
 
+# ダッシュボードの Logs (Workers Logs) にリクエストと console 出力を保存する
+[observability]
+enabled = true
+
 [vars]
 # フロントエンドのオリジン (CORS)。カンマ区切りで複数指定可
 ALLOWED_ORIGINS = "https://movie-schedule-front.veg-angra-crpp943.workers.dev,http://localhost:4321"
