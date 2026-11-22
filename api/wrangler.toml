@@ -19,7 +19,7 @@ worker-build --release
 
 [vars]
 # フロントエンドのオリジン (CORS)。カンマ区切りで複数指定可
-ALLOWED_ORIGINS = "http://localhost:4321"
+ALLOWED_ORIGINS = "https://movie-schedule-front.veg-angra-crpp943.workers.dev,http://localhost:4321"
 # release_date からこの日数を過ぎ、end_date が無い作品は上映終了とみなす
 DEFAULT_RUN_DAYS = "90"
 # 上映予定として表示する範囲 (今日から何日先まで)
