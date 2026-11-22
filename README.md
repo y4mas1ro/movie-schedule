@@ -54,7 +54,6 @@ Worker 名は各 wrangler 設定の `name`（フロント `movie-schedule-front`
 cd api
 npx wrangler login
 npx wrangler d1 create movie-schedule      # 出力された database_id を api/wrangler.toml に記入してコミット
-npx wrangler d1 migrations apply movie-schedule --remote
 npx wrangler secret put API_KEY            # 任意の長いランダム文字列
 ```
 
@@ -63,7 +62,12 @@ npx wrangler secret put API_KEY            # 任意の長いランダム文字�
 |---|---|
 | Root directory | `api` |
 | Build command | （空） |
-| Deploy command | `npx wrangler deploy` |
+| Deploy command | `npm run deploy` |
+
+`npm run deploy` は `api/migrations/` の未適用マイグレーションを D1 に適用してから Worker をデプロイする。
+適用済みかどうかは wrangler が D1 内に自動で作る `d1_migrations` テーブル（id / name / applied_at）で判定する。
+マイグレーションのファイル名は UTC 日時の ID 付き（`YYYYMMDDHHMMSS_説明.sql`）。新規作成は `cd api && npm run db:new -- <説明>`。
+Workers Builds の API トークンに **D1 の編集権限** が必要（足りないとデプロイ時に権限エラーになる）。
 
 Rust のビルドは `api/wrangler.toml` の `[build]` で実行される（ビルド環境に Rust が無ければ rustup で入れる）。
 デプロイ後、`api/wrangler.toml` の `ALLOWED_ORIGINS` にフロントの URL を追加する。
@@ -77,6 +81,11 @@ Rust のビルドは `api/wrangler.toml` の `[build]` で実行される（ビ�
 | Build variables | `PUBLIC_API_BASE` = API の URL（例 `https://movie-schedule-api.<account>.workers.dev`） |
 
 `web/wrangler.jsonc` で `dist/` を静的アセットとして配信する。
+
+### PR ごとのプレビュービルドをスキップする
+PR のプレビュービルドは使わない（#10）。両方の Worker で次のどちらかを設定する。
+- Settings → Build → Branch control の **Enable Preview Builds をオフ**（推奨。GitHub にチェック自体が出なくなる）
+- または Settings → Build の **Preview command** を `npm run ci:preview` にする（何もせず成功で終わる。`npx wrangler preview` は実行されない）
 
 ## 手元からのデプロイ
 ```sh
