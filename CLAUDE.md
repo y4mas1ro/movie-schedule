@@ -10,6 +10,7 @@
   - `migrations/` … D1マイグレーション。**既存ファイルは編集せず、必ず新しい連番ファイルを追加する**
 - `web/` … Astro (静的出力) + Svelte 5 コンポーネント。Cloudflare Pages にデプロイ
 - データ投入は Claude Code のスケジューラが `POST /api/movies` を叩く（手順は `docs/scheduler.md`）
+- Issue からの実装は `.claude/skills/issue-to-pr`（実装→`code-reviewer` エージェントでレビュー→修正を繰り返し→PR）で行う
 
 ## Issue から作業するときのルール
 1. Issue の「完了条件」をすべて満たすことをゴールにする。範囲外の改修はしない（必要なら PR 本文で提案）
