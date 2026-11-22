@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+個人用の映画スケジュール管理アプリ。上映中と3ヶ月以内に公開予定の映画をサムネイル付きで一覧表示し、
+気になる作品のチェックや感想メモを付ける。高機能は目指さない。
+
+## 構成
+- `api/` … Rust (workers-rs, Wasm) on Cloudflare Workers + D1
+  - `src/model.rs` … 型・バリデーション・SQL組み立て。Worker非依存なのでロジックはここに置き、ここでユニットテストする
+  - `src/lib.rs` … ルーティングとD1アクセスだけ
+  - `migrations/` … D1マイグレーション。**既存ファイルは編集せず、必ず新しい連番ファイルを追加する**
+- `web/` … Astro (静的出力) + Svelte 5 コンポーネント。Cloudflare Pages にデプロイ
+- データ投入は Claude Code のスケジューラが `POST /api/movies` を叩く（手順は `docs/scheduler.md`）
+
+## Issue から作業するときのルール
+1. Issue の「完了条件」をすべて満たすことをゴールにする。範囲外の改修はしない（必要なら PR 本文で提案）
+2. ブランチ名は `issue-<番号>-<短い説明>`、PR 本文に `Closes #<番号>` を書き、PR テンプレートに沿う
+3. PR を出す前に必ず通す:
+   - `cd api && cargo test && cargo clippy --target wasm32-unknown-unknown -- -D warnings`
+   - `cd web && npm run check && npm run build`
+4. 本番デプロイ (`wrangler deploy`)、リモートD1へのマイグレーション適用、secret の変更はしない。PR の「デプロイ時の注意」に書いて人間に任せる
+5. 依存パッケージを追加するときはバージョンを固定する
+
+## 仕様メモ
+- 「今日」は JST で判定する
+- 表示対象: `release_date <= 今日+UPCOMING_WINDOW_DAYS` かつ 上映終了していないもの
+- 上映終了日 = `end_date`、無ければ `release_date + DEFAULT_RUN_DAYS`
+- 一覧APIで期限切れを除外しているので、定期的な非表示処理（Cron Trigger）は後回し
+- 登録APIは `(source, external_id)` で upsert。認証は `Authorization: Bearer <API_KEY>`
+- 削除・編集・感想メモAPIは未実装（`movie_notes` テーブルだけ用意済み）
+
+## ローカル開発
+```sh
+# API
+cd api && npm install
+echo 'API_KEY=dev-secret' > .dev.vars
+npm run db:migrate:local
+npm run dev            # http://localhost:8787
+
+# フロント
+cd web && npm install
+npm run dev            # http://localhost:4321 (PUBLIC_API_BASE で API の URL を変更可)
+```

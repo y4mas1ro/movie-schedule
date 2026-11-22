@@ -1,0 +1,156 @@
+pub mod model;
+
+use chrono::{DateTime, Duration};
+use model::*;
+use worker::*;
+
+/// 日本の上映スケジュールなので「今日」は JST で判定する
+fn today_jst() -> chrono::NaiveDate {
+    let now_ms = Date::now().as_millis() as i64;
+    let utc = DateTime::from_timestamp_millis(now_ms).unwrap_or_default();
+    (utc + Duration::hours(9)).date_naive()
+}
+
+fn var_i64(env: &Env, name: &str, default: i64) -> i64 {
+    env.var(name)
+        .ok()
+        .and_then(|v| v.to_string().parse().ok())
+        .unwrap_or(default)
+}
+
+fn list_config(env: &Env) -> ListConfig {
+    ListConfig {
+        today: today_jst(),
+        default_run_days: var_i64(env, "DEFAULT_RUN_DAYS", 90),
+        upcoming_window_days: var_i64(env, "UPCOMING_WINDOW_DAYS", 90),
+    }
+}
+
+fn cors(req: &Request, env: &Env) -> Cors {
+    let allowed: Vec<String> = env
+        .var("ALLOWED_ORIGINS")
+        .map(|v| v.to_string())
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let origin = req.headers().get("Origin").ok().flatten();
+    let mut c = Cors::new()
+        .with_methods([Method::Get, Method::Post, Method::Options])
+        .with_allowed_headers(["Content-Type", "Authorization"])
+        .with_max_age(86400);
+    if let Some(o) = origin.filter(|o| allowed.iter().any(|a| a == o)) {
+        c = c.with_origins([o]);
+    }
+    c
+}
+
+fn json_error(msg: &str, status: u16) -> Result<Response> {
+    Ok(Response::from_json(&serde_json::json!({ "error": msg }))?.with_status(status))
+}
+
+fn authorized(req: &Request, env: &Env) -> bool {
+    let Ok(key) = env.secret("API_KEY").map(|s| s.to_string()) else {
+        return false;
+    };
+    if key.is_empty() {
+        return false;
+    }
+    let header = req.headers().get("Authorization").ok().flatten().unwrap_or_default();
+    match header.strip_prefix("Bearer ") {
+        Some(token) => constant_time_eq(token.as_bytes(), key.as_bytes()),
+        None => false,
+    }
+}
+
+async fn list_movies(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let url = req.url()?;
+    let mut status = None;
+    let mut include_expired = false;
+    for (k, v) in url.query_pairs() {
+        match k.as_ref() {
+            "status" => status = Some(v.to_string()),
+            "include_expired" => include_expired = v == "true" || v == "1",
+            _ => {}
+        }
+    }
+    let filter = match StatusFilter::parse(status.as_deref()) {
+        Ok(f) => f,
+        Err(e) => return json_error(&e, 400),
+    };
+    let cfg = list_config(&ctx.env);
+    let (sql, binds) = list_query(filter, include_expired, &cfg);
+    let binds: Vec<wasm_bindgen::JsValue> = binds.into_iter().map(Into::into).collect();
+
+    let db = ctx.env.d1("DB")?;
+    let rows: Vec<MovieRow> = db.prepare(&sql).bind(&binds)?.all().await?.results()?;
+    let movies: Vec<Movie> = rows.into_iter().map(|r| to_movie(r, &cfg)).collect();
+    Response::from_json(&serde_json::json!({
+        "today": fmt_date(cfg.today),
+        "count": movies.len(),
+        "movies": movies,
+    }))
+}
+
+async fn upsert_movies(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    if !authorized(&req, &ctx.env) {
+        return json_error("unauthorized", 401);
+    }
+    let body: UpsertRequest = match req.json().await {
+        Ok(b) => b,
+        Err(e) => return json_error(&format!("invalid json: {e}"), 400),
+    };
+    let movies = match validate_batch(body) {
+        Ok(m) => m,
+        Err(e) => return json_error(&e, 400),
+    };
+
+    let db = ctx.env.d1("DB")?;
+    let mut stmts = Vec::with_capacity(movies.len());
+    for m in &movies {
+        let genres = m.genres_json();
+        let opt = |v: &Option<String>| -> wasm_bindgen::JsValue {
+            v.as_deref()
+                .filter(|s| !s.is_empty())
+                .map(Into::into)
+                .unwrap_or(wasm_bindgen::JsValue::NULL)
+        };
+        stmts.push(db.prepare(UPSERT_SQL).bind(&[
+            m.source.as_str().into(),
+            m.external_id.as_str().into(),
+            m.title.as_str().into(),
+            opt(&m.original_title),
+            opt(&m.overview),
+            opt(&m.poster_url),
+            m.release_date.as_str().into(),
+            opt(&m.end_date),
+            genres.as_str().into(),
+        ])?);
+    }
+    // batch はトランザクションとして実行される (全件成功 or 全件ロールバック)
+    db.batch(stmts).await?;
+    Response::from_json(&UpsertResponse { upserted: movies.len() })
+}
+
+#[event(fetch)]
+async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    let cors = cors(&req, &env);
+    if req.method() == Method::Options {
+        return Response::empty()?.with_status(204).with_cors(&cors);
+    }
+    let resp = Router::new()
+        .get("/api/health", |_, _| Response::from_json(&serde_json::json!({ "ok": true })))
+        .get_async("/api/movies", list_movies)
+        .post_async("/api/movies", upsert_movies)
+        .run(req, env)
+        .await;
+    let resp = match resp {
+        Ok(r) => r,
+        Err(e) => {
+            console_error!("unhandled error: {e}");
+            json_error("internal error", 500)?
+        }
+    };
+    resp.with_cors(&cors)
+}
