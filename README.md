@@ -54,7 +54,6 @@ Worker 名は各 wrangler 設定の `name`（フロント `movie-schedule-front`
 cd api
 npx wrangler login
 npx wrangler d1 create movie-schedule      # 出力された database_id を api/wrangler.toml に記入してコミット
-npx wrangler d1 migrations apply movie-schedule --remote
 npx wrangler secret put API_KEY            # 任意の長いランダム文字列
 ```
 
@@ -63,7 +62,11 @@ npx wrangler secret put API_KEY            # 任意の長いランダム文字�
 |---|---|
 | Root directory | `api` |
 | Build command | （空） |
-| Deploy command | `npx wrangler deploy` |
+| Deploy command | `npm run deploy` |
+
+`npm run deploy` は `api/migrations/` の未適用マイグレーションを D1 に適用してから Worker をデプロイする。
+適用済みかどうかは wrangler が D1 内に自動で作る `d1_migrations` テーブル（id / name / applied_at）で判定する。
+Workers Builds の API トークンに **D1 の編集権限** が必要（足りないとデプロイ時に権限エラーになる）。
 
 Rust のビルドは `api/wrangler.toml` の `[build]` で実行される（ビルド環境に Rust が無ければ rustup で入れる）。
 デプロイ後、`api/wrangler.toml` の `ALLOWED_ORIGINS` にフロントの URL を追加する。
