@@ -1,7 +1,7 @@
 {
   // Astro の静的ビルド (dist/) を Workers Static Assets として配信する
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "movie-schedule-web",
+  "name": "movie-schedule",
   "compatibility_date": "2026-11-01",
   "assets": {
     "directory": "./dist",

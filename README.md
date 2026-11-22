@@ -45,6 +45,7 @@
 ## デプロイ（Cloudflare の GitHub 連携 / Workers Builds）
 
 モノレポなので、Cloudflare 側で **Worker を2つ** 作り、それぞれ Root directory を指定する。
+Worker 名は各 wrangler 設定の `name`（フロント `movie-schedule` / API `movie-schedule-api`）と一致させること。
 リポジトリ直下には wrangler 設定が無いため、Root directory 未指定だと
 `Could not detect a directory containing static files` で失敗する。
 
@@ -67,7 +68,7 @@ npx wrangler secret put API_KEY            # 任意の長いランダム文字�
 Rust のビルドは `api/wrangler.toml` の `[build]` で実行される（ビルド環境に Rust が無ければ rustup で入れる）。
 デプロイ後、`api/wrangler.toml` の `ALLOWED_ORIGINS` にフロントの URL を追加する。
 
-### フロント（movie-schedule-web）
+### フロント（movie-schedule）
 | 項目 | 値 |
 |---|---|
 | Root directory | `web` |
