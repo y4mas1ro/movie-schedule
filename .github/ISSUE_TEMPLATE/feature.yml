@@ -1,0 +1,48 @@
+name: 機能追加・変更
+description: AIにコーディングしてもらう機能追加・変更の依頼
+title: "[機能] "
+labels: ["enhancement", "ai-ready"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: やりたいこと
+      description: 何を実現したいか、なぜ必要かを書いてください
+      placeholder: 例) 一覧の各作品に「気になる」チェックを付けられるようにしたい
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 対象
+      multiple: true
+      options:
+        - フロントエンド (web/)
+        - API (api/)
+        - D1スキーマ (api/migrations/)
+        - データ投入スケジューラ
+        - その他
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 完了条件
+      description: これが満たされたら完了、という条件を箇条書きで
+      placeholder: |
+        - [ ] 一覧カードにチェックボックスが表示される
+        - [ ] チェック状態がリロード後も保持される
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: 補足・制約
+      description: 見た目の希望、参考URL、やらないこと など
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 確認
+      options:
+        - label: スキーマ変更・デプロイを伴う場合、PRで止めてマージ前に確認する
+          required: false

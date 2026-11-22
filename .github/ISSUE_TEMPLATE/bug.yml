@@ -1,0 +1,27 @@
+name: 不具合報告
+description: 期待通りに動かないものの修正依頼
+title: "[不具合] "
+labels: ["bug", "ai-ready"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 起きていること
+      placeholder: 例) 上映終了したはずの作品が一覧に出ている
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待する動き
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 再現手順・該当データ
+      description: URL、作品名、APIのレスポンスなど分かる範囲で
+  - type: textarea
+    id: notes
+    attributes:
+      label: 補足

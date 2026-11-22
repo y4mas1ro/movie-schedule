@@ -1,0 +1,8 @@
+---
+import Base from '../layouts/Base.astro';
+import AdminTable from '../components/AdminTable.svelte';
+---
+<Base title="管理 | 映画スケジュール">
+  <h1>登録済みの映画</h1>
+  <AdminTable client:load />
+</Base>
