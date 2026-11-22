@@ -1,12 +1,14 @@
 {
   // Astro の静的ビルド (dist/) を Workers Static Assets として配信する
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "movie-schedule",
+  "name": "movie-schedule-front",
   "compatibility_date": "2026-11-01",
   // ダッシュボードの Build command が空でもデプロイ前に必ずビルドする
   "build": {
     "command": "npm run build"
   },
+  // PR ごとのプレビュー (npx wrangler preview) に必要。空でよい
+  "previews": {},
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page"

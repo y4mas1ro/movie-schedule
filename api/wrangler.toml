@@ -28,8 +28,11 @@ UPCOMING_WINDOW_DAYS = "90"
 # API_KEY は secret で設定する: npx wrangler secret put API_KEY
 # ローカル開発では .dev.vars に API_KEY=... を書く
 
+# PR ごとのプレビュー (npx wrangler preview) に必要。空でよい
+[previews]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "movie-schedule"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "0dfcee2c-0874-40bc-9019-1483a74fb00c"
 migrations_dir = "migrations"
