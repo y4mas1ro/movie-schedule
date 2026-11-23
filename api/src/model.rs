@@ -20,6 +20,9 @@ pub struct MovieInput {
     pub end_date: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
+    /// カテゴリーの slug (例: "anime")。省略可。既にカテゴリーが付いている作品は上書きしない
+    #[serde(default)]
+    pub category: Option<String>,
 }
 
 fn default_source() -> String {
@@ -59,6 +62,48 @@ pub struct MovieRow {
     pub note_memo: Option<String>,
     #[serde(default)]
     pub note_updated_at: Option<String>,
+    #[serde(default)]
+    pub category_id: Option<i64>,
+    #[serde(default)]
+    pub category_slug: Option<String>,
+    #[serde(default)]
+    pub category_name: Option<String>,
+}
+
+/// カテゴリー (GET /api/categories)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Category {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub sort_order: i64,
+}
+
+/// 一覧APIで作品に付けるカテゴリー
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CategoryRef {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+}
+
+pub const CATEGORY_LIST_SQL: &str =
+    "SELECT id, slug, name, sort_order FROM categories ORDER BY sort_order ASC, id ASC";
+
+/// 登録リクエストのカテゴリー slug がすべて既存のものか確認する
+pub fn check_categories(movies: &[MovieInput], known: &[String]) -> Result<(), String> {
+    for m in movies {
+        if let Some(c) = &m.category {
+            if !known.iter().any(|k| k == c) {
+                return Err(format!(
+                    "unknown category: {c} (external_id={}, known: {})",
+                    m.external_id,
+                    known.join(", ")
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// 自分用のチェック・感想メモ
@@ -149,6 +194,8 @@ pub struct Movie {
     pub updated_at: String,
     /// チェック・メモ。未登録なら null
     pub note: Option<Note>,
+    /// カテゴリー。未分類なら null
+    pub category: Option<CategoryRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,6 +265,10 @@ impl MovieInput {
         } else {
             self.end_date = None;
         }
+        self.category = self
+            .category
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
         if let Some(url) = self.poster_url.as_deref() {
             if !url.is_empty() && !url.starts_with("https://") {
                 return Err(format!(
@@ -273,8 +324,10 @@ pub fn list_query(filter: StatusFilter, include_expired: bool, cfg: &ListConfig)
         "SELECT m.id, m.source, m.external_id, m.title, m.original_title, m.overview, m.poster_url, \
          m.release_date, m.end_date, m.genres, m.created_at, m.updated_at, \
          n.interested AS note_interested, n.watched AS note_watched, n.memo AS note_memo, \
-         n.updated_at AS note_updated_at \
-         FROM movies m LEFT JOIN movie_notes n ON n.movie_id = m.id WHERE 1=1",
+         n.updated_at AS note_updated_at, \
+         c.id AS category_id, c.slug AS category_slug, c.name AS category_name \
+         FROM movies m LEFT JOIN movie_notes n ON n.movie_id = m.id \
+         LEFT JOIN categories c ON c.id = m.category_id WHERE 1=1",
     );
     let mut binds: Vec<String> = Vec::new();
 
@@ -317,6 +370,10 @@ pub fn to_movie(row: MovieRow, cfg: &ListConfig) -> Movie {
         memo: row.note_memo.clone(),
         updated_at,
     });
+    let category = match (row.category_id, row.category_slug, row.category_name) {
+        (Some(id), Some(slug), Some(name)) => Some(CategoryRef { id, slug, name }),
+        _ => None,
+    };
     Movie {
         id: row.id,
         source: row.source,
@@ -331,6 +388,7 @@ pub fn to_movie(row: MovieRow, cfg: &ListConfig) -> Movie {
         status,
         updated_at: row.updated_at,
         note,
+        category,
     }
 }
 
@@ -342,13 +400,15 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// ?10 はカテゴリー slug (NULL 可)。既にカテゴリーが付いている作品は管理画面での変更を優先して上書きしない
 pub const UPSERT_SQL: &str = "INSERT INTO movies \
- (source, external_id, title, original_title, overview, poster_url, release_date, end_date, genres) \
- VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+ (source, external_id, title, original_title, overview, poster_url, release_date, end_date, genres, category_id) \
+ VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, (SELECT id FROM categories WHERE slug = ?10)) \
  ON CONFLICT (source, external_id) DO UPDATE SET \
  title = excluded.title, original_title = excluded.original_title, overview = excluded.overview, \
  poster_url = excluded.poster_url, release_date = excluded.release_date, end_date = excluded.end_date, \
- genres = excluded.genres, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
+ genres = excluded.genres, category_id = COALESCE(movies.category_id, excluded.category_id), \
+ updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
 #[cfg(test)]
 mod tests {
@@ -384,6 +444,9 @@ mod tests {
             note_watched: None,
             note_memo: None,
             note_updated_at: None,
+            category_id: None,
+            category_slug: None,
+            category_name: None,
         }
     }
 
@@ -502,5 +565,47 @@ mod tests {
         assert!(constant_time_eq(b"abc", b"abc"));
         assert!(!constant_time_eq(b"abc", b"abd"));
         assert!(!constant_time_eq(b"abc", b"ab"));
+    }
+
+    #[test]
+    fn category_normalize_and_check() {
+        let m = input(r#"{"external_id":"1","title":"t","release_date":"2026-12-01","category":" anime "}"#)
+            .normalize()
+            .unwrap();
+        assert_eq!(m.category.as_deref(), Some("anime"));
+        let empty = input(r#"{"external_id":"2","title":"t","release_date":"2026-12-01","category":""}"#)
+            .normalize()
+            .unwrap();
+        assert_eq!(empty.category, None);
+        let none = input(r#"{"external_id":"3","title":"t","release_date":"2026-12-01"}"#)
+            .normalize()
+            .unwrap();
+        assert_eq!(none.category, None);
+
+        let known = vec!["anime".to_string(), "japanese".to_string()];
+        assert!(check_categories(&[m.clone(), empty, none], &known).is_ok());
+        let mut bad = m;
+        bad.category = Some("horror".into());
+        let err = check_categories(&[bad], &known).unwrap_err();
+        assert!(err.contains("unknown category: horror"));
+    }
+
+    #[test]
+    fn to_movie_category() {
+        assert_eq!(to_movie(row("2026-11-01", None), &cfg()).category, None);
+        let mut r = row("2026-11-01", None);
+        r.category_id = Some(3);
+        r.category_slug = Some("anime".into());
+        r.category_name = Some("アニメ".into());
+        assert_eq!(
+            to_movie(r, &cfg()).category,
+            Some(CategoryRef { id: 3, slug: "anime".into(), name: "アニメ".into() })
+        );
+    }
+
+    #[test]
+    fn upsert_keeps_existing_category() {
+        assert!(UPSERT_SQL.contains("COALESCE(movies.category_id, excluded.category_id)"));
+        assert_eq!(UPSERT_SQL.matches("?10").count(), 1);
     }
 }

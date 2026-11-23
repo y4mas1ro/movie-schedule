@@ -93,6 +93,12 @@ async fn list_movies(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     }))
 }
 
+async fn list_categories(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let db = ctx.env.d1("DB")?;
+    let categories: Vec<Category> = db.prepare(CATEGORY_LIST_SQL).all().await?.results()?;
+    Response::from_json(&serde_json::json!({ "categories": categories }))
+}
+
 async fn upsert_movies(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     if !authorized(&req, &ctx.env) {
         return json_error("unauthorized", 401);
@@ -107,6 +113,13 @@ async fn upsert_movies(mut req: Request, ctx: RouteContext<()>) -> Result<Respon
     };
 
     let db = ctx.env.d1("DB")?;
+    if movies.iter().any(|m| m.category.is_some()) {
+        let cats: Vec<Category> = db.prepare(CATEGORY_LIST_SQL).all().await?.results()?;
+        let known: Vec<String> = cats.into_iter().map(|c| c.slug).collect();
+        if let Err(e) = check_categories(&movies, &known) {
+            return json_error(&e, 400);
+        }
+    }
     let mut stmts = Vec::with_capacity(movies.len());
     for m in &movies {
         let genres = m.genres_json();
@@ -126,6 +139,7 @@ async fn upsert_movies(mut req: Request, ctx: RouteContext<()>) -> Result<Respon
             m.release_date.as_str().into(),
             opt(&m.end_date),
             genres.as_str().into(),
+            opt(&m.category),
         ])?);
     }
     // batch はトランザクションとして実行される (全件成功 or 全件ロールバック)
@@ -190,6 +204,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let resp = Router::new()
         .get("/api/health", |_, _| Response::from_json(&serde_json::json!({ "ok": true })))
         .get_async("/api/movies", list_movies)
+        .get_async("/api/categories", list_categories)
         .post_async("/api/movies", upsert_movies)
         .put_async("/api/movies/:id/note", put_note)
         .run(req, env)

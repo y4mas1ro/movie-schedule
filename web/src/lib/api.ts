@@ -13,6 +13,19 @@ export interface NoteInput {
   memo: string | null;
 }
 
+export interface Category {
+  id: number;
+  slug: string;
+  name: string;
+  sort_order: number;
+}
+
+export interface CategoryRef {
+  id: number;
+  slug: string;
+  name: string;
+}
+
 export interface Movie {
   id: number;
   source: string;
@@ -27,6 +40,7 @@ export interface Movie {
   status: MovieStatus;
   updated_at: string;
   note: Note | null;
+  category: CategoryRef | null;
 }
 
 export interface MovieList {
@@ -48,6 +62,33 @@ export async function fetchMovies(params: {
   if (!res.ok) throw new Error(`API error: ${res.status}`);
   return res.json();
 }
+
+export async function fetchCategories(): Promise<Category[]> {
+  const res = await fetch(`${API_BASE}/api/categories`);
+  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  const body: { categories: Category[] } = await res.json();
+  return body.categories;
+}
+
+export interface CategoryGroup {
+  /** 未分類は null */
+  category: Category | null;
+  movies: Movie[];
+}
+
+/** カテゴリーの並び順で作品をまとめる。0件のカテゴリーは除き、未分類は最後に置く */
+export function groupByCategory(movies: Movie[], categories: Category[]): CategoryGroup[] {
+  const groups: CategoryGroup[] = categories.map((c) => ({ category: c, movies: [] }));
+  const byId = new Map(groups.map((g) => [g.category!.id, g]));
+  const uncategorized: CategoryGroup = { category: null, movies: [] };
+  for (const m of movies) {
+    const group = (m.category && byId.get(m.category.id)) || uncategorized;
+    group.movies.push(m);
+  }
+  return [...groups, uncategorized].filter((g) => g.movies.length > 0);
+}
+
+export const UNCATEGORIZED_LABEL = '未分類';
 
 export const statusLabel: Record<MovieStatus, string> = {
   now_playing: '上映中',

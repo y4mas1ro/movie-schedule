@@ -28,6 +28,7 @@
 - 上映終了日 = `end_date`、無ければ `release_date + DEFAULT_RUN_DAYS`
 - 一覧APIで期限切れを除外しているので、定期的な非表示処理（Cron Trigger）は後回し
 - 登録APIは `(source, external_id)` で upsert。認証は `Authorization: Bearer <API_KEY>`
+- カテゴリーは `categories` テーブル（slug は固定キー、name・sort_order は将来管理画面で変更する想定）。作品は `movies.category_id`（NULL=未分類）。upsert は既存のカテゴリーを上書きしない
 - チェック・感想メモは `PUT /api/movies/:id/note`（APIキー認証、管理画面からキーを入力して保存）。作品の削除・編集は未実装
 
 ## ローカル開発

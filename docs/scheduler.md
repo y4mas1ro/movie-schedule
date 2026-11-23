@@ -22,9 +22,15 @@ Claude Code のスケジューラ（定期実行タスク）で映画情報を�
    source="tmdb", external_id=TMDBのid(文字列), title, original_title, overview,
    poster_url="https://image.tmdb.org/t/p/w342"+poster_path (poster_path が無ければ null),
    release_date (YYYY-MM-DD), end_date=null, genres=ジャンル名の配列 (/3/genre/movie/list?language=ja で変換)
+   category=カテゴリーの slug（japanese / foreign / anime / documentary / stage / classic のどれか。判断できなければ省略）
 3. 200件ずつ POST $MOVIE_API_BASE/api/movies
    (Authorization: Bearer $MOVIE_API_KEY, Content-Type: application/json) に送る。
 4. 送信件数とエラーを報告する。
 ```
 
 上映終了日が公式に分かる場合は `end_date` に入れる。無い場合、API側で公開日+90日（`DEFAULT_RUN_DAYS`）を過ぎたら一覧から外れる。
+
+## カテゴリー
+- 一覧画面はカテゴリーごとにまとめて表示する。カテゴリーの一覧は `GET /api/categories`（slug・表示名・並び順）。
+- 登録時の `category` は slug で指定する。存在しない slug は 400 エラー、省略すると未分類。
+- 既にカテゴリーが付いている作品は、再登録しても上書きしない（管理画面での変更を優先するため）。
