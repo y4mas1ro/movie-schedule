@@ -96,33 +96,87 @@ export const statusLabel: Record<MovieStatus, string> = {
   ended: '上映終了',
 };
 
-export async function saveNote(movieId: number, note: NoteInput, apiKey: string): Promise<Note> {
+export class UnauthorizedError extends Error {}
+
+async function errorFrom(res: Response): Promise<Error> {
+  const body = await res.json().catch(() => null);
+  const msg = body?.error ?? `API error: ${res.status}`;
+  return res.status === 401 ? new UnauthorizedError(msg) : new Error(msg);
+}
+
+export async function saveNote(movieId: number, note: NoteInput, token: string): Promise<Note> {
   const res = await fetch(`${API_BASE}/api/movies/${movieId}/note`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(note),
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.error ?? `API error: ${res.status}`);
-  }
+  if (!res.ok) throw await errorFrom(res);
   return res.json();
 }
 
-const API_KEY_STORAGE = 'movie-schedule:api-key';
+export interface Session {
+  token: string;
+  expires_at: string;
+}
 
-export function loadApiKey(): string {
+export type LoginResult =
+  | { ok: true; session: Session }
+  | { ok: false; message: string };
+
+export async function login(passcode: string): Promise<LoginResult> {
+  const res = await fetch(`${API_BASE}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ passcode }),
+  });
+  if (res.ok) return { ok: true, session: await res.json() };
+  if (res.status === 401) return { ok: false, message: 'パスコードが違います' };
+  if (res.status === 429) {
+    const sec = Number(res.headers.get('Retry-After'));
+    const min = Number.isFinite(sec) && sec > 0 ? Math.ceil(sec / 60) : null;
+    return {
+      ok: false,
+      message: `失敗が続いたため一時的にロックしています。${min ? `${min}分ほど` : 'しばらく'}待ってから試してください`,
+    };
+  }
+  if (res.status === 503) return { ok: false, message: 'ログインが未設定です（ADMIN_PASSCODE_HASH）' };
+  return { ok: false, message: (await errorFrom(res)).message };
+}
+
+/** トークンがまだ有効か。通信エラーは例外にする (ログアウト扱いにしない) */
+export async function checkSession(token: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/api/session`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401) return false;
+  if (!res.ok) throw await errorFrom(res);
+  return true;
+}
+
+const SESSION_STORAGE = 'movie-schedule:session';
+/** 以前は管理画面で API キーを保存していた。ログイン方式に変えたので残っていれば消す */
+const LEGACY_API_KEY_STORAGE = 'movie-schedule:api-key';
+
+export function loadSession(): Session | null {
   try {
-    return localStorage.getItem(API_KEY_STORAGE) ?? '';
+    localStorage.removeItem(LEGACY_API_KEY_STORAGE);
+    const raw = localStorage.getItem(SESSION_STORAGE);
+    if (!raw) return null;
+    const s: Session = JSON.parse(raw);
+    if (typeof s?.token !== 'string' || Date.parse(s.expires_at) <= Date.now()) {
+      localStorage.removeItem(SESSION_STORAGE);
+      return null;
+    }
+    return s;
   } catch {
-    return '';
+    return null;
   }
 }
 
-export function storeApiKey(key: string): void {
+export function storeSession(session: Session | null): void {
   try {
-    if (key) localStorage.setItem(API_KEY_STORAGE, key);
-    else localStorage.removeItem(API_KEY_STORAGE);
+    if (session) localStorage.setItem(SESSION_STORAGE, JSON.stringify(session));
+    else localStorage.removeItem(SESSION_STORAGE);
   } catch {
     // ストレージが使えない環境では保存しない (このページを開いている間だけ有効)
   }

@@ -39,6 +39,20 @@
 
 必須: `external_id`, `title`, `release_date`(YYYY-MM-DD)。`source` 省略時は `tmdb`。`poster_url` は https のみ。
 
+### 管理画面のログイン
+管理画面はパスコードでログインする。パスコードはハッシュ化して secret `ADMIN_PASSCODE_HASH` に置く（下の「事前準備」）。
+
+| エンドポイント | 認証 | 説明 |
+|---|---|---|
+| `POST /api/login` `{"passcode":"..."}` | なし | 成功で `{ "token": "s1....", "expires_at": "..." }`（14日有効）。失敗は 401、締め出し中は 429 + `Retry-After` |
+| `GET /api/session` | `Bearer <token>` | トークンが有効なら `{ "expires_at": "..." }`、無効なら 401 |
+| `PUT /api/movies/:id/note` | `Bearer <token>` または `Bearer <API_KEY>` | チェック・感想メモの保存 |
+
+- 総当たり対策: 同じ接続元からの失敗が15分で5回、全体で1時間に30回を超えると、その間ログインできない（D1 の `login_attempts`）。
+- パスコードを変える（secret を入れ直す）と、発行済みのトークンはすべて無効になる。
+- `POST /api/movies` は従来どおり `API_KEY` だけで受け付ける（ログインのトークンでは登録できない）。
+- フロントと API は別サイト（`workers.dev` は別ドメイン扱い）なので Cookie ではなく、トークンをブラウザの localStorage に保存して送る。
+
 ### `GET /api/health`
 → `{ "ok": true }`
 
@@ -55,6 +69,8 @@ cd api
 npx wrangler login
 npx wrangler d1 create movie-schedule      # 出力された database_id を api/wrangler.toml に記入してコミット
 npx wrangler secret put API_KEY            # 任意の長いランダム文字列
+# 管理画面のパスコード (12文字以上)。入力は画面に出ず、ハッシュだけが secret に入る
+npm run --silent passcode:hash | npx wrangler secret put ADMIN_PASSCODE_HASH
 ```
 
 ### API（movie-schedule-api）
