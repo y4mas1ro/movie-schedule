@@ -87,6 +87,9 @@ PR のプレビュービルドは使わない（#10）。両方の Worker で次
 - Settings → Build → Branch control の **Enable Preview Builds をオフ**（推奨。GitHub にチェック自体が出なくなる）
 - または Settings → Build の **Preview command** を `npm run ci:preview` にする（何もせず成功で終わる。`npx wrangler preview` は実行されない）
 
+## インフラ（Terraform）
+D1 と Worker の作成・設定は `infra/` の Terraform で管理する（デプロイは wrangler のまま）。手順は [infra/README.md](infra/README.md)。
+
 ## 手元からのデプロイ
 ```sh
 cd api && npm run deploy
