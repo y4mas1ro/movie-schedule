@@ -9,6 +9,7 @@
   - `src/lib.rs` … ルーティングとD1アクセスだけ
   - `migrations/` … D1マイグレーション。**既存ファイルは編集せず、必ず新しいファイルを `cd api && npm run db:new -- <説明>` で追加する**（ファイル名は UTC 日時の ID 付き `YYYYMMDDHHMMSS_説明.sql`）。main へのマージ時のデプロイで未適用分だけ ID 順に自動適用される（適用済みは D1 の `d1_migrations` テーブルで管理）
   - `wrangler d1 migrations create` は4桁連番を振るので使わない
+- `infra/` … Terraform（公式 Cloudflare プロバイダー）で D1・Worker の作成と設定を管理。コード・vars・バインディング・secret のデプロイは wrangler のまま
 - `web/` … Astro (静的出力) + Svelte 5 コンポーネント。Cloudflare Pages にデプロイ
 - データ投入は Claude Code のスケジューラが `POST /api/movies` を叩く（手順は `docs/scheduler.md`）
 - Issue からの実装は `.claude/skills/issue-to-pr`（実装→`code-reviewer` エージェントでレビュー→修正を繰り返し→PR）で行う
@@ -19,7 +20,7 @@
 3. PR を出す前に必ず通す:
    - `cd api && cargo test && cargo clippy --target wasm32-unknown-unknown -- -D warnings`
    - `cd web && npm run check && npm run build`
-4. 本番デプロイ (`wrangler deploy`)、リモートD1へのマイグレーション手動適用、secret の変更はしない。マイグレーションはマージ時に自動適用されるので、追加した場合は PR の「デプロイ時の注意」にその旨を書く
+4. 本番デプロイ (`wrangler deploy`)、`terraform apply` / `terraform import`、リモートD1へのマイグレーション手動適用、secret の変更はしない。マイグレーションはマージ時に自動適用されるので、追加した場合は PR の「デプロイ時の注意」にその旨を書く
 5. 依存パッケージを追加するときはバージョンを固定する
 
 ## 仕様メモ
