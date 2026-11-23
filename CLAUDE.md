@@ -6,6 +6,7 @@
 ## 構成
 - `api/` … Rust (workers-rs, Wasm) on Cloudflare Workers + D1
   - `src/model.rs` … 型・バリデーション・SQL組み立て。Worker非依存なのでロジックはここに置き、ここでユニットテストする
+  - `src/auth.rs` … 管理画面ログイン（パスコード照合・セッショントークン・試行制限）。これも Worker 非依存でユニットテストする
   - `src/lib.rs` … ルーティングとD1アクセスだけ
   - `migrations/` … D1マイグレーション。**既存ファイルは編集せず、必ず新しいファイルを `cd api && npm run db:new -- <説明>` で追加する**（ファイル名は UTC 日時の ID 付き `YYYYMMDDHHMMSS_説明.sql`）。main へのマージ時のデプロイで未適用分だけ ID 順に自動適用される（適用済みは D1 の `d1_migrations` テーブルで管理）
   - `wrangler d1 migrations create` は4桁連番を振るので使わない
@@ -29,13 +30,15 @@
 - 一覧APIで期限切れを除外しているので、定期的な非表示処理（Cron Trigger）は後回し
 - 登録APIは `(source, external_id)` で upsert。認証は `Authorization: Bearer <API_KEY>`
 - カテゴリーは `categories` テーブル（slug は固定キー、name・sort_order は将来管理画面で変更する想定）。作品は `movies.category_id`（NULL=未分類）。upsert は既存のカテゴリーを上書きしない
-- チェック・感想メモは `PUT /api/movies/:id/note`（APIキー認証、管理画面からキーを入力して保存）。作品の削除・編集は未実装
+- 管理画面はパスコードでログイン（`POST /api/login`、secret `ADMIN_PASSCODE_HASH`、トークンは14日有効で localStorage に保存）。失敗回数で締め出す
+- チェック・感想メモは `PUT /api/movies/:id/note`（ログインのトークン or APIキー）。`POST /api/movies` は APIキーのみ。作品の削除・編集は未実装
 
 ## ローカル開発
 ```sh
 # API
 cd api && npm install
 echo 'API_KEY=dev-secret' > .dev.vars
+npm run --silent passcode:hash | sed 's/^/ADMIN_PASSCODE_HASH=/' >> .dev.vars   # 管理画面のパスコード
 npm run db:migrate:local
 npm run dev            # http://localhost:8787
 

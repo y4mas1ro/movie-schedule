@@ -7,6 +7,7 @@
     "db:migrate:local": "wrangler d1 migrations apply movie-schedule --local",
     "db:migrate:remote": "wrangler d1 migrations apply movie-schedule --remote",
     "db:new": "sh scripts/new-migration.sh",
+    "passcode:hash": "node scripts/hash-passcode.mjs",
     "ci:preview": "echo 'Preview build is disabled for this repository (see README). Skipping.'"
   },
   "devDependencies": {
