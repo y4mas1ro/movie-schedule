@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import {
     fetchMovie,
     loadSession,
@@ -18,8 +19,7 @@
   let loading = $state(true);
   let error = $state<string | null>(null);
 
-  $effect(() => {
-    // 初回だけ実行する (state は読まず、ローカル変数から代入する)
+  onMount(() => {
     const movieId = parseMovieIdParam(new URLSearchParams(location.search).get('id'));
     const s = loadSession();
     id = movieId;
