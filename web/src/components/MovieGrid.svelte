@@ -3,6 +3,7 @@
     fetchCategories,
     fetchMovies,
     groupByCategory,
+    movieDetailPath,
     UNCATEGORIZED_LABEL,
     type Category,
     type Movie,
@@ -70,6 +71,7 @@
       <ul class="grid">
         {#each g.movies as m (m.id)}
           <li class="card">
+            <a href={movieDetailPath(m.id)}>
             {#if m.poster_url}
               <img src={m.poster_url} alt={m.title} loading="lazy" />
             {:else}
@@ -86,6 +88,7 @@
               <p class="muted">{m.release_date} 公開{#if m.end_date} 〜 {m.end_date}{/if}</p>
               {#if m.genres.length}<p class="genres">{m.genres.join(' / ')}</p>{/if}
             </div>
+            </a>
           </li>
         {/each}
       </ul>
@@ -104,6 +107,9 @@
   .group-title { font-size: 1.1rem; margin: 0 0 10px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
   .grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .card a { display: block; color: inherit; text-decoration: none; height: 100%; }
+  .card:hover { border-color: var(--accent); }
+  .card a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   img, .noimg { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; display: block; }
   .noimg { display: grid; place-items: center; color: var(--muted); background: var(--border); }
   .body { padding: 8px 10px 12px; }

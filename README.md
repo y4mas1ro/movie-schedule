@@ -25,6 +25,15 @@
     "status": "now_playing", "updated_at": "2026-11-22T01:00:00Z" } ] }
 ```
 
+### `GET /api/movies/:id`
+作品1件（詳細ページ `/movie?id=<ID>` 用）。上映終了・公開前の作品も返す。不正な ID は 400、無ければ 404。
+感想メモ `note.memo` は `Authorization: Bearer <ログインのトークン or API_KEY>` があるときだけ返し、無ければ `null`。
+
+```json
+{ "today": "2026-11-24", "effective_end_date": "2027-01-30", "movie": { "id": 1, "title": "作品名", "...": "一覧と同じ形" } }
+```
+`effective_end_date` は上映終了日（`end_date`、無ければ公開日 + `DEFAULT_RUN_DAYS` の目安）。
+
 ### `POST /api/movies`（要 `Authorization: Bearer <API_KEY>`）
 `(source, external_id)` が同じなら更新、無ければ追加。1リクエスト最大200件、全件トランザクション。
 

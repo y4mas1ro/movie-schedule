@@ -314,21 +314,52 @@ pub fn status_of(row: &MovieRow, cfg: &ListConfig) -> &'static str {
     }
 }
 
+/// 作品・メモ・カテゴリーを結合して MovieRow の形で読み出す SELECT (WHERE 句なし)
+const MOVIE_SELECT_SQL: &str = "SELECT m.id, m.source, m.external_id, m.title, m.original_title, m.overview, m.poster_url, \
+ m.release_date, m.end_date, m.genres, m.created_at, m.updated_at, \
+ n.interested AS note_interested, n.watched AS note_watched, n.memo AS note_memo, \
+ n.updated_at AS note_updated_at, \
+ c.id AS category_id, c.slug AS category_slug, c.name AS category_name \
+ FROM movies m LEFT JOIN movie_notes n ON n.movie_id = m.id \
+ LEFT JOIN categories c ON c.id = m.category_id";
+
+/// 詳細取得 (GET /api/movies/:id) の SQL。?1 は作品ID。上映終了・公開前の作品も返す
+pub fn detail_query() -> String {
+    format!("{MOVIE_SELECT_SQL} WHERE m.id = ?1")
+}
+
+/// 詳細APIのレスポンス
+#[derive(Debug, Serialize)]
+pub struct MovieDetail {
+    pub today: String,
+    /// 上映終了日。end_date が無ければ公開日 + DEFAULT_RUN_DAYS の目安
+    pub effective_end_date: Option<String>,
+    pub movie: Movie,
+}
+
+/// 詳細APIのレスポンスを組み立てる。感想メモは非公開なので include_memo が false なら伏せる
+pub fn to_movie_detail(row: MovieRow, cfg: &ListConfig, include_memo: bool) -> MovieDetail {
+    let effective_end_date = effective_end(&row, cfg).map(fmt_date);
+    let mut movie = to_movie(row, cfg);
+    if !include_memo {
+        if let Some(n) = movie.note.as_mut() {
+            n.memo = None;
+        }
+    }
+    MovieDetail {
+        today: fmt_date(cfg.today),
+        effective_end_date,
+        movie,
+    }
+}
+
 /// 一覧取得のSQLとバインド値 (すべて文字列) を返す
 pub fn list_query(filter: StatusFilter, include_expired: bool, cfg: &ListConfig) -> (String, Vec<String>) {
     let today = fmt_date(cfg.today);
     let upcoming_limit = fmt_date(cfg.today + Duration::days(cfg.upcoming_window_days));
     let run_mod = format!("+{} days", cfg.default_run_days);
 
-    let mut sql = String::from(
-        "SELECT m.id, m.source, m.external_id, m.title, m.original_title, m.overview, m.poster_url, \
-         m.release_date, m.end_date, m.genres, m.created_at, m.updated_at, \
-         n.interested AS note_interested, n.watched AS note_watched, n.memo AS note_memo, \
-         n.updated_at AS note_updated_at, \
-         c.id AS category_id, c.slug AS category_slug, c.name AS category_name \
-         FROM movies m LEFT JOIN movie_notes n ON n.movie_id = m.id \
-         LEFT JOIN categories c ON c.id = m.category_id WHERE 1=1",
-    );
+    let mut sql = format!("{MOVIE_SELECT_SQL} WHERE 1=1");
     let mut binds: Vec<String> = Vec::new();
 
     // 上映予定は今日から upcoming_window_days 日先まで
@@ -523,6 +554,48 @@ mod tests {
         assert!(n.interested);
         assert!(!n.watched);
         assert_eq!(n.memo.as_deref(), Some("良かった"));
+    }
+
+    #[test]
+    fn detail_query_by_id() {
+        let sql = detail_query();
+        assert!(sql.ends_with("WHERE m.id = ?1"));
+        assert!(sql.contains("LEFT JOIN movie_notes"));
+        assert!(sql.contains("LEFT JOIN categories"));
+        // 一覧と違い、期限切れや公開日の条件は付けない
+        assert!(!sql.contains("release_date <="));
+    }
+
+    #[test]
+    fn detail_effective_end_and_status() {
+        let d = to_movie_detail(row("2026-01-01", None), &cfg(), false);
+        assert_eq!(d.today, "2026-11-22");
+        assert_eq!(d.effective_end_date.as_deref(), Some("2026-04-01"));
+        assert_eq!(d.movie.status, "ended");
+        let d = to_movie_detail(row("2026-11-01", Some("2026-12-31")), &cfg(), false);
+        assert_eq!(d.effective_end_date.as_deref(), Some("2026-12-31"));
+        assert_eq!(d.movie.status, "now_playing");
+    }
+
+    #[test]
+    fn detail_hides_memo_unless_authorized() {
+        let with_note = || {
+            let mut r = row("2026-11-01", None);
+            r.note_interested = Some(1);
+            r.note_watched = Some(1);
+            r.note_memo = Some("ひみつ".into());
+            r.note_updated_at = Some("2026-11-22T00:00:00Z".into());
+            r
+        };
+        let public = to_movie_detail(with_note(), &cfg(), false).movie.note.unwrap();
+        assert!(public.interested && public.watched);
+        assert_eq!(public.memo, None);
+        let json = serde_json::to_string(&to_movie_detail(with_note(), &cfg(), false)).unwrap();
+        assert!(!json.contains("ひみつ"));
+        let authed = to_movie_detail(with_note(), &cfg(), true).movie.note.unwrap();
+        assert_eq!(authed.memo.as_deref(), Some("ひみつ"));
+        // メモ未登録の作品は note が null のまま
+        assert!(to_movie_detail(row("2026-11-01", None), &cfg(), false).movie.note.is_none());
     }
 
     #[test]
