@@ -63,6 +63,42 @@ export async function fetchMovies(params: {
   return res.json();
 }
 
+export interface MovieDetail {
+  today: string;
+  /** 上映終了日。end_date が無ければ公開日からの目安 */
+  effective_end_date: string | null;
+  movie: Movie;
+}
+
+/** 作品1件。存在しなければ null。token を付けるとログイン中として感想メモも返る */
+export async function fetchMovie(id: number, token?: string): Promise<MovieDetail | null> {
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetch(`${API_BASE}/api/movies/${id}`, { headers });
+  if (res.status === 404) return null;
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
+/** 詳細ページの URL */
+export function movieDetailPath(id: number): string {
+  return `/movie?id=${id}`;
+}
+
+/** URL の id パラメータを作品IDとして読む (正の整数のみ) */
+export function parseMovieIdParam(v: string | null): number | null {
+  if (!v || !/^[1-9][0-9]*$/.test(v)) return null;
+  const id = Number(v);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+/** 掲載元の作品ページ。今は映画.com のみ */
+export function sourceUrl(m: Pick<Movie, 'source' | 'external_id'>): string | null {
+  if (m.source === 'eiga.com' && /^[0-9]+$/.test(m.external_id)) {
+    return `https://eiga.com/movie/${m.external_id}/`;
+  }
+  return null;
+}
+
 export async function fetchCategories(): Promise<Category[]> {
   const res = await fetch(`${API_BASE}/api/categories`);
   if (!res.ok) throw new Error(`API error: ${res.status}`);

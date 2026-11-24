@@ -191,6 +191,25 @@ async fn list_movies(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     }))
 }
 
+async fn get_movie(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let Some(id) = ctx.param("id").and_then(|s| parse_movie_id(s)) else {
+        return json_error("invalid movie id", 400);
+    };
+    let cfg = list_config(&ctx.env);
+    let db = ctx.env.d1("DB")?;
+    let row = db
+        .prepare(detail_query())
+        .bind(&[(id as f64).into()])?
+        .first::<MovieRow>(None)
+        .await?;
+    let Some(row) = row else {
+        return json_error("movie not found", 404);
+    };
+    // 感想メモはログイン中 or API キーのときだけ返す
+    let include_memo = session_exp(&req, &ctx.env).is_some() || has_api_key(&req, &ctx.env);
+    Response::from_json(&to_movie_detail(row, &cfg, include_memo))
+}
+
 async fn list_categories(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let db = ctx.env.d1("DB")?;
     let categories: Vec<Category> = db.prepare(CATEGORY_LIST_SQL).all().await?.results()?;
@@ -304,6 +323,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let resp = Router::new()
         .get("/api/health", |_, _| Response::from_json(&serde_json::json!({ "ok": true })))
         .get_async("/api/movies", list_movies)
+        .get_async("/api/movies/:id", get_movie)
         .get_async("/api/categories", list_categories)
         .post_async("/api/login", login)
         .get_async("/api/session", get_session)

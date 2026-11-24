@@ -1,0 +1,8 @@
+---
+import Base from '../layouts/Base.astro';
+import MovieDetail from '../components/MovieDetail.svelte';
+---
+<!-- 静的ビルドなので作品は ?id=<作品ID> で指定し、ページ内で API から取得する -->
+<Base title="作品詳細 | 映画スケジュール">
+  <MovieDetail client:load />
+</Base>
