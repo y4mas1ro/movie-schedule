@@ -2,6 +2,8 @@
 
 依存関係のチェック（Dependabot + Renovate）と、Zero Wire チェックの2つで構成する。
 
+どこに何を送って何を受け取るかの図と一覧は [security-architecture.md](security-architecture.md) にある。
+
 # 依存関係のチェック
 
 Dependabot で脆弱性を検知し、Renovate がそれを読んで修正の PR を作る。設定は `renovate.json`。
