@@ -115,3 +115,47 @@ Renovate は「新しい版が出た依存」を PR にするのに対し、こ�
 ```sh
 node --test scripts/zero-wire/*.test.mjs
 ```
+
+## Claude の評価を別の手段で動かす案（未実装）
+
+上の「セットアップ」の secret（`CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`）を登録しなくても、RSS 取得・機械判定・Issue 作成までは動く。できなくなるのは「要確認」の記事を読んで要否を判断するところだけで、その場合は「要確認」がそのまま Issue になる。
+
+長期間有効な API キーを GitHub に置きたくない場合の案を2つ挙げる。どちらもこのリポジトリでは試していないので、導入するときは各サービスの最新のドキュメントで料金と設定を確かめる。
+
+### 案1: Amazon Bedrock（業務向け）
+
+`anthropics/claude-code-action` は Bedrock に対応している。GitHub Actions の OIDC で AWS の IAM ロールを一時的に引き受けるので、GitHub に長期間有効なキーを置かずに済む。
+
+- Claude の呼び出しは自社の AWS アカウント内の Bedrock で完結する。CloudTrail で呼び出しを記録できる
+- IAM ロールは、信頼ポリシーでこのリポジトリ（と `main` ブランチ）からの OIDC だけを許可し、権限は `bedrock:InvokeModel` / `bedrock:InvokeModelWithResponseStream` を使うモデルだけに絞る
+- ワークフローの変更点（イメージ）
+
+```yaml
+permissions:
+  contents: read
+  issues: write
+  id-token: write # OIDC で AWS のロールを引き受けるため
+
+steps:
+  - uses: aws-actions/configure-aws-credentials@v4
+    with:
+      role-to-assume: arn:aws:iam::<アカウントID>:role/<ロール名>
+      aws-region: ap-northeast-1
+  - uses: anthropics/claude-code-action@v1
+    with:
+      use_bedrock: 'true'
+      github_token: ${{ github.token }}
+      prompt: ...（今と同じ）
+      claude_args: >-
+        --model <Bedrock のモデル ID または推論プロファイル ID>
+        ...（--allowedTools / --disallowedTools は今と同じ）
+```
+
+### 案2: GitHub Copilot（GitHub Models）
+
+GitHub Copilot を契約しているなら、GitHub Models を使う `actions/ai-inference` アクションで評価する案がある。認証はワークフローの `GITHUB_TOKEN`（`permissions: models: read`）なので、別の secret は要らない。
+
+- 利用量にはレート制限と、契約しているプランごとの上限がある。上限を超えると評価のステップが失敗する。このワークフローは評価が失敗したときに「要確認」をそのまま Issue にするので、上限超えでも見逃しにはならない
+- `actions/ai-inference` はファイルを読むツールを持たないので、`facts/summary.md` と `zero-wire/items/*.md` の中身をプロンプトに入れて渡し、返ってきた文章を `report.md` に保存する形になる。ツールを持たない分、プロンプトインジェクションで秘密を読まれる心配は Claude Code より小さい
+- 返答の1行目が `STATUS: OK` / `STATUS: ACTION_REQUIRED` 以外なら Issue になる仕組み（`decide`）はそのまま使える
+- ほかに、作られた Zero Wire の Issue を Copilot coding agent に割り当てて、調べさせたり修正 PR を作らせたりする使い方もある。こちらは Issue ごとに Copilot の利用枠（premium requests）を消費する
