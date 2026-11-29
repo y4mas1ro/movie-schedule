@@ -6,7 +6,7 @@
 - API: Rust / workers-rs（`api/`、Cloudflare Workers + D1）
 - データ投入: Claude Code スケジューラ → `POST /api/movies`（[docs/scheduler.md](docs/scheduler.md)）
 
-開発ルールやローカル起動方法は [CLAUDE.md](CLAUDE.md) を参照。
+開発ルールやローカル起動方法は [CLAUDE.md](CLAUDE.md) を参照。設計判断とその理由は [docs/adr/](docs/adr/README.md) にまとめている。
 
 ## API
 
