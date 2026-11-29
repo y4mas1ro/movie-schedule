@@ -124,6 +124,16 @@ node --test scripts/zero-wire/*.test.mjs
 
 長期間有効な API キーを GitHub に置きたくない場合の案を2つ挙げる。どちらもこのリポジトリでは試していないので、導入するときは各サービスの最新のドキュメントで料金と設定を確かめる。
 
+### 案0: Claude Code で Issue を確認する（スキル `zero-wire-triage`）
+
+Actions には Claude 用の secret を置かず、できた Issue を Claude Code で確認する。判断の手順はリポジトリのスキル `.claude/skills/zero-wire-triage` に書いてあるので、誰が動かしても同じ手順になる。
+
+- **今すぐできる方法（ローカル）**: リポジトリを開いた Claude Code で「Zero Wire の Issue を確認して」と頼む。記事ごとに日本語で要約・判定して Issue にコメントし、該当なしのものは確認記録の PR を作る
+- **将来（ルーティン）**: 担当者の Claude Code のルーティン（スケジュール実行）で、毎朝 Actions の後（例: 9:00 JST）に同じスキルを実行する。ルーティンのプロンプトは「`zero-wire-triage` スキルに従って、open の zero-wire Issue を確認して」の1行にして、手順はスキル側で管理する
+  - ルーティンは Anthropic のクラウドの隔離されたコンテナで動く。環境のネットワークアクセスを制限し、許可するドメインは github.com と radar.cloudflare.com だけにする
+  - ルーティンは担当者個人のアカウントに紐づくので、担当者が替わったら新しい担当者がルーティンを作り直す。手順はスキルにあるので、引き継ぐのはルーティンの設定だけ
+  - 渡したデータは Anthropic で処理されるので、会社の Claude の契約条件で問題ないかを確認する。ルーティンの提供状況（プレビューかどうか）も導入前に公式ドキュメントで確認する
+
 ### 案1: Amazon Bedrock（業務向け）
 
 `anthropics/claude-code-action` は Bedrock に対応している。GitHub Actions の OIDC で AWS の IAM ロールを一時的に引き受けるので、GitHub に長期間有効なキーを置かずに済む。

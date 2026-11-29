@@ -93,6 +93,7 @@ sequenceDiagram
 | Cloudflare Radar（radar.cloudflare.com） | RSS のリクエストだけ（ランナーの IP アドレスと User-Agent） | Zero Wire の記事 | 毎朝 | 注目すべき重大な脆弱性を知る |
 | OSV（api.osv.dev、Google が運営） | lockfile にある全パッケージの名前と版 | その版が影響を受ける脆弱性の ID・概要・修正版 | 毎朝 | 版の照合（機械判定） |
 | Claude（Anthropic API または Bedrock） | 要確認の記事本文、棚卸し、照合結果 | report.md（判定と理由） | 要確認があり、secret を登録したときだけ。今は未登録なので送っていない | 要確認の要否の判断 |
+| Claude Code（担当者のアカウント。ローカルまたはルーティン） | Issue の内容、lockfile の版 | Issue へのコメント（日本語の要約と判定）、確認記録の PR | 担当者が実行したとき（スキル `zero-wire-triage`） | 要確認の要否の判断（Actions に secret を置かない運用） |
 | Mend Renovate | （Mend 側がリポジトリを読みに来る）リポジトリ全体、Dependabot alerts | — | Renovate の実行のたび | 依存の更新・脆弱性の修正 PR、Dependency Dashboard |
 | GitHub（Dependabot） | （GitHub 内）依存グラフ | — | push のたび | 脆弱性のアラートと通知メール |
 
@@ -103,6 +104,6 @@ sequenceDiagram
 公開パッケージだけを使う個人リポジトリでは、パッケージの名前と版が外に出ても実害はほぼない。業務では次の点を検討する。
 
 - **OSV に送る名前と版**: 社内パッケージの名前や、どの版を使っているか自体が攻撃の手がかりになりうる。OSV のデータベースを丸ごとダウンロードしてランナーの中で照合する方式（公式の [osv-scanner](https://github.com/google/osv-scanner) のオフラインモード）にすれば、外へ出るのはデータベースのダウンロードだけになる
-- **Claude**: Bedrock を使えば、データは自社の AWS アカウントの中で処理される（[security.md の案1](security.md#案1-amazon-bedrock業務向け)）
+- **Claude**: Actions に secret を置かず、担当者の Claude Code でスキル `zero-wire-triage` を動かす運用にできる（[security.md の案0](security.md#案0-claude-code-で-issue-を確認するスキル-zero-wire-triage)）。または Bedrock を使えば、データは自社の AWS アカウントの中で処理される（[security.md の案1](security.md#案1-amazon-bedrock業務向け)）
 - **Mend Renovate**: Mend のサーバーがリポジトリを読む。避けたい場合は、Renovate を GitHub Actions 上で自分で動かす（セルフホスト。`renovatebot/github-action`）
 - **Zero Wire**: こちらから送るのは RSS のリクエストだけなので、追加の対策は不要
