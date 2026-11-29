@@ -1,0 +1,109 @@
+name: Zero Wire check
+
+# Cloudflare Radar の Zero Wire（重大な脆弱性のブリーフィング）が、このリポジトリで使っているものに影響するかを毎朝確認する。
+# 流れ: RSS 取得 → lockfile から棚卸し → OSV で版を照合（機械判定）→ Claude が「要確認」を評価 → 必要なら Issue を作る
+# 詳細は docs/security.md
+
+on:
+  schedule:
+    - cron: '0 23 * * *' # 毎日 8:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: zero-wire-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HAS_CLAUDE_AUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Zero Wire の RSS を取得
+        run: |
+          mkdir -p zero-wire
+          if ! curl -fsSL -m 30 -A 'zero-wire-check (GitHub Actions)' \
+              https://radar.cloudflare.com/security/zero-wire/rss -o zero-wire/feed.xml; then
+            echo "::warning::Zero Wire の RSS を取得できませんでした"
+            echo "RSS の取得に失敗しました (curl)" > zero-wire/feed-error.txt
+            rm -f zero-wire/feed.xml
+          fi
+
+      - name: 棚卸し（lockfile などから版を読む）
+        run: node scripts/zero-wire/collect-inventory.mjs
+
+      - name: 機械判定（OSV で版を照合）
+        id: facts
+        run: node scripts/zero-wire/check-facts.mjs
+
+      - name: 機械判定の結果をサマリーに出す
+        run: cat facts/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 機械判定の結果を退避（Claude にファイルを書き換えられても判定に使わないため）
+        run: cp -r facts "$RUNNER_TEMP/facts"
+
+      - name: Claude で「要確認」を評価
+        id: claude
+        if: steps.facts.outputs.needs_review == 'true' && env.HAS_CLAUDE_AUTH == 'true'
+        continue-on-error: true # 失敗しても機械判定だけで Issue 判定を続ける
+        uses: anthropics/claude-code-action@v1
+        with:
+          github_token: ${{ github.token }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && secrets.ANTHROPIC_API_KEY || '' }}
+          prompt: |
+            .github/zero-wire-prompt.md を読み、その指示どおりに評価して report.md を書いてください。
+            入力は inventory/、facts/summary.md、zero-wire/items/ です。
+          claude_args: >-
+            --model sonnet
+            --max-turns 40
+            --allowedTools "Read,Write,Glob,Grep,WebFetch(domain:radar.cloudflare.com),WebFetch(domain:osv.dev),WebFetch(domain:github.com)"
+
+      - name: Claude が触ったファイルを元に戻す（report.md 以外は使わない）
+        run: |
+          git checkout -- .
+          rm -rf facts && cp -r "$RUNNER_TEMP/facts" facts
+
+      - name: Issue を作るか判定
+        id: decide
+        env:
+          CLAUDE_RAN: ${{ steps.claude.outcome == 'success' }}
+        run: |
+          node scripts/zero-wire/decide.mjs
+          [ -f report.md ] && { echo; echo '## Claude の評価'; cat report.md; } >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Issue を作成・追記
+        if: steps.decide.outputs.status == 'ACTION_REQUIRED'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FP: ${{ steps.decide.outputs.fingerprint }}
+        run: |
+          gh label create zero-wire --repo "$GITHUB_REPOSITORY" --color B60205 --description 'Zero Wire チェックで見つかったもの' 2>/dev/null || true
+          gh label create security --repo "$GITHUB_REPOSITORY" --color D93F0B 2>/dev/null || true
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --label zero-wire --state open --json number --jq '.[0].number // empty')
+          if [ -z "$num" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label zero-wire --label security \
+              --title "[Zero Wire] 対応が必要な脆弱性があります" --body-file issue-body.md
+            exit 0
+          fi
+          # 前回と同じ内容ならコメントしない
+          last=$(gh issue view "$num" --repo "$GITHUB_REPOSITORY" --json body,comments \
+            --jq '[.body] + [.comments[].body] | map(select(test("zero-wire-fingerprint"))) | last // ""')
+          if printf '%s' "$last" | grep -q "zero-wire-fingerprint: $FP"; then
+            echo "前回と同じ内容なので Issue #$num へのコメントは省略します"
+          else
+            gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body-file issue-body.md
+          fi

@@ -14,6 +14,7 @@
 - `web/` … Astro (静的出力) + Svelte 5 コンポーネント。Cloudflare Pages にデプロイ
 - データ投入は Claude Code のスケジューラが `POST /api/movies` を叩く（手順は `docs/scheduler.md`）
 - 依存の更新と脆弱性の修正 PR は Renovate（`renovate.json`、Dependabot alerts を読む）が作る（`docs/security.md`）
+- Zero Wire（Cloudflare Radar の脆弱性ブリーフィング）の影響チェックは `.github/workflows/zero-wire-check.yml` が毎朝実行し、ロジックは `scripts/zero-wire/lib.mjs`（`node --test scripts/zero-wire/*.test.mjs` でテスト）
 - Issue からの実装は `.claude/skills/issue-to-pr`（実装→`code-reviewer` エージェントでレビュー→修正を繰り返し→PR）で行う
 
 ## Issue から作業するときのルール

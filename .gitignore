@@ -1,0 +1,8 @@
+
+# Zero Wire チェックの作業ファイル（CI で作られる）
+/inventory/
+/facts/
+/zero-wire/
+/report.md
+/decision.json
+/issue-body.md
