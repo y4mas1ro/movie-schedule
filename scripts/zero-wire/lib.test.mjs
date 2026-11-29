@@ -265,10 +265,22 @@ test('sanitizeReport: トークンらしい文字列があれば本文を捨て�
 
 test('renderIssue: メンションとタグを無効にし、長すぎる本文は切る', () => {
   assert.equal(neutralize('@octocat </details>'), '@\u200boctocat &lt;/details>');
+  assert.equal(neutralize('cc @octocat'), 'cc @\u200boctocat');
+  // 版や guid の @ は変えない（確認記録にコピーできるように）
+  assert.equal(neutralize('今: svelte@5.59.1, action actions/checkout@v4, `svelte-xss@2026-11-20`'), '今: svelte@5.59.1, action actions/checkout@v4, `svelte-xss@2026-11-20`');
   const decision = { reasons: ['x'] };
   const body = renderIssue({ decision, facts: '@someone', report: '<img src=x>', fp: 'abc', runUrl: '' });
   assert.match(body, /zero-wire-fingerprint: abc/);
   assert.ok(!body.includes('@someone'));
   assert.ok(!body.includes('<img'));
   assert.ok(renderIssue({ decision, facts: 'y'.repeat(70_000), report: null, fp: 'a', runUrl: '' }).length < 61_000);
+});
+
+test('renderFacts: 要確認の記事に確認記録に書く値を JSON で出す', async () => {
+  const { renderFacts } = await import('./lib.mjs');
+  const { results, findings } = classify({ items: parseRss(RSS), inventory, osvHits: [] });
+  assert.deepEqual(results[1].ackVersions, ['svelte@5.59.1']);
+  const md = renderFacts({ results, findings, osvError: null, feedError: null });
+  assert.ok(md.includes('`{"guid": "svelte-xss@2026-11-20", "versions": ["svelte@5.59.1"]}`'));
+  assert.ok(neutralize(md).includes('"svelte-xss@2026-11-20"'));
 });

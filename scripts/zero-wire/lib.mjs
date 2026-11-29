@@ -237,7 +237,8 @@ export function classify({ items, inventory, osvHits }) {
     const affected = findings.filter((f) => [f.id, ...f.aliases].some((id) => item.ids.includes(id)));
     if (affected.length) return { item, verdict: 'AFFECTED', affected, keywords: [] };
     const keywords = matchKeywords(item, inventory);
-    return { item, verdict: keywords.length ? 'NEEDS_REVIEW' : 'NOT_RELEVANT', affected: [], keywords };
+    if (!keywords.length) return { item, verdict: 'NOT_RELEVANT', affected: [], keywords };
+    return { item, verdict: 'NEEDS_REVIEW', affected: [], keywords, ackVersions: componentVersions(inventory, keywords) };
   });
   return { results, findings };
 }
@@ -361,7 +362,8 @@ export function sanitizeReport(report) {
 
 /** 外から来た文字列を Issue に載せるとき、メンションと HTML タグを無効にする */
 export function neutralize(text) {
-  return text.replace(/@(?=[A-Za-z0-9_-])/g, '@\u200b').replace(/</g, '&lt;');
+  // メンションになる位置（行頭か、英数字・記号の直後でない）の @ だけ。svelte@5.59.1 や guid の @ は変えない
+  return text.replace(/(^|[^A-Za-z0-9_.\/`-])@(?=[A-Za-z0-9])/gm, '$1@\u200b').replace(/</g, '&lt;');
 }
 
 /** 同じ内容で毎日コメントしないための指紋 */
@@ -405,6 +407,9 @@ export function renderFacts({ results, findings, osvError, feedError, warnings =
     if (r.item.ids.length) lines.push(`- ID: ${r.item.ids.join(', ')}`);
     if (r.item.categories.length) lines.push(`- タグ: ${r.item.categories.join(', ')}`);
     if (r.keywords.length) lines.push(`- 名前が一致したもの: ${r.keywords.join(', ')}`);
+    if (r.verdict === 'NEEDS_REVIEW' && r.ackVersions) {
+      lines.push(`- 確認記録に書く値: \`{"guid": ${JSON.stringify(r.item.guid)}, "versions": ${JSON.stringify(r.ackVersions)}}\``);
+    }
     for (const f of r.affected) lines.push(`- 影響: ${f.ecosystem} ${f.package}@${f.version}（修正版: ${f.fixed.join(', ') || '不明'}）`);
     if (r.ack) lines.push(`- 確認記録: ${r.ack.reason ?? ''}（${r.ack.until} まで）`);
     lines.push('');

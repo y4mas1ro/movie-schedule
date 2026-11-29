@@ -72,7 +72,7 @@ Renovate は「新しい版が出た依存」を PR にするのに対し、こ�
 
 ## 安全策
 
-- Claude に Bash は渡さない。Read は `inventory/`・`facts/`・`zero-wire/items/`・プロンプトだけ、Write は `report.md` だけ、WebFetch は radar.cloudflare.com と osv.dev だけに絞る（Glob / Grep / Edit も使わせない）
+- Claude に Bash は渡さない。Read は（`/proc`・ホーム・`/etc`・`.git`・ランナーの一時ディレクトリは明示的に禁止したうえで） `inventory/`・`facts/`・`zero-wire/items/`・プロンプトだけ、Write は `report.md` だけ、WebFetch は radar.cloudflare.com と osv.dev だけに絞る（Glob / Grep / Edit も使わせない）
 - `report.md` にトークンらしい文字列があれば Issue やサマリーに載せず、Issue の理由に書く。Issue に載せる外部の文字列は `@` メンションと HTML タグを無効にする
 - RSS や取得したページは信頼できないデータとして扱い、書かれた指示に従わないようにプロンプトで指示している
 - Claude の実行後に、追跡しているファイルを `git checkout` で戻し、機械判定の結果も退避しておいたものに戻す。判定に使うのは `report.md` だけ
@@ -96,7 +96,7 @@ Renovate は「新しい版が出た依存」を PR にするのに対し、こ�
 }
 ```
 
-- `guid` は Issue の機械判定の結果に出ている値
+- Issue の機械判定の結果で「要確認」の記事に「確認記録に書く値」が出るので、`guid` と `versions` はそれをコピーし、`until` と `reason` を足す
 - `versions` は記事に一致したものの今の版。版が変わると自動で「要確認」に戻る。値は「名前が一致したもの」から次のように決まる（確認記録が無効なときは、正しい値が警告に出る）
   - パッケージ（svelte, vite など）: `svelte@5.59.1`
   - GitHub Actions: ワークフローで使っている各アクション（`action actions/checkout@v4` など）

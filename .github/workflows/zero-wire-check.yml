@@ -72,7 +72,7 @@ jobs:
             --model sonnet
             --max-turns 40
             --allowedTools "Read(./inventory/**),Read(./facts/**),Read(./zero-wire/items/**),Read(./.github/zero-wire-prompt.md),Write(./report.md),WebFetch(domain:radar.cloudflare.com),WebFetch(domain:osv.dev)"
-            --disallowedTools "Bash,Edit,MultiEdit,NotebookEdit,Glob,Grep,LS"
+            --disallowedTools "Bash,Edit,MultiEdit,NotebookEdit,Glob,Grep,LS,Read(//proc/**),Read(//home/runner/work/_temp/**),Read(~/**),Read(//etc/**),Read(./.git/**)"
 
       - name: Claude が触ったファイルを元に戻す（report.md 以外は使わない）
         run: |
