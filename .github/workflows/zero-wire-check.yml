@@ -67,10 +67,12 @@ jobs:
           prompt: |
             .github/zero-wire-prompt.md を読み、その指示どおりに評価して report.md を書いてください。
             入力は inventory/、facts/summary.md、zero-wire/items/ です。
+          # 読み書きできるパスを絞る（RSS 経由のプロンプトインジェクションで環境変数などを読ませないため）
           claude_args: >-
             --model sonnet
             --max-turns 40
-            --allowedTools "Read,Write,Glob,Grep,WebFetch(domain:radar.cloudflare.com),WebFetch(domain:osv.dev),WebFetch(domain:github.com)"
+            --allowedTools "Read(./inventory/**),Read(./facts/**),Read(./zero-wire/items/**),Read(./.github/zero-wire-prompt.md),Write(./report.md),WebFetch(domain:radar.cloudflare.com),WebFetch(domain:osv.dev)"
+            --disallowedTools "Bash,Edit,MultiEdit,NotebookEdit,Glob,Grep,LS"
 
       - name: Claude が触ったファイルを元に戻す（report.md 以外は使わない）
         run: |
@@ -83,7 +85,7 @@ jobs:
           CLAUDE_RAN: ${{ steps.claude.outcome == 'success' }}
         run: |
           node scripts/zero-wire/decide.mjs
-          [ -f report.md ] && { echo; echo '## Claude の評価'; cat report.md; } >> "$GITHUB_STEP_SUMMARY" || true
+          [ -f report-safe.md ] && { echo; echo '## Claude の評価'; cat report-safe.md; } >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Issue を作成・追記
         if: steps.decide.outputs.status == 'ACTION_REQUIRED'

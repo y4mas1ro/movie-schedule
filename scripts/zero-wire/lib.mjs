@@ -13,7 +13,23 @@ export const COMPONENT_KEYWORDS = {
   'Cloudflare D1': ['cloudflare d1'],
   Terraform: ['terraform'],
   'GitHub Actions': ['github actions'],
+  'workers-rs': ['workers-rs', 'worker-rs'],
 };
+
+/**
+ * キーワードのコンポーネントが、棚卸しのどれの版で表されるか（ack の versions に使う）。
+ * ここに無いものは、同じ名前（大文字小文字を無視）のコンポーネント・パッケージを探す
+ */
+const COMPONENT_SOURCES = {
+  'GitHub Actions': { components: (name) => name.startsWith('action ') },
+  'Cloudflare Workers': { components: (name) => name === 'Cloudflare Workers' },
+  'Cloudflare D1': { components: (name) => name === 'Cloudflare Workers' },
+  Terraform: { components: (name) => name === 'Terraform' || name.startsWith('terraform provider ') },
+  'workers-rs': { packages: (name) => name === 'worker' },
+};
+
+/** 一般的な英単語と同じ名前の直接依存。誤検知が多いので名前一致には使わない（OSV の照合では見る） */
+const GENERIC_DEP_NAMES = new Set(['worker', 'hmac', 'serde', 'chrono', 'sha2', 'check']);
 
 // ---------- 棚卸し ----------
 
@@ -184,8 +200,8 @@ export function matchKeywords(item, inventory) {
     if (words.some((w) => hasWord(hay, w))) hits.add(component);
   }
   for (const name of inventory.direct ?? []) {
-    // "serde" のような短い名前や一般的な単語の誤検知を避けるため4文字以上だけ
-    if (name.length >= 4 && hasWord(hay, name)) hits.add(name);
+    // 短い名前や一般的な単語と同じ名前は誤検知が多いので除く
+    if (name.length >= 4 && !GENERIC_DEP_NAMES.has(name) && hasWord(hay, name)) hits.add(name);
   }
   return [...hits].sort();
 }
@@ -231,14 +247,31 @@ export function classify({ items, inventory, osvHits }) {
 const DAY = 24 * 60 * 60 * 1000;
 export const MAX_ACK_DAYS = 90;
 
-/** 今の版を表す文字列（ack の version と比べる） */
+/**
+ * 今の版を表す文字列（ack の versions と比べる）。
+ * 棚卸しに版を表すものが無いキーワードは `名前@-` にする（版が変わったかは判定できないが、期限付きで打ち消せる）
+ */
 export function componentVersions(inventory, keywords) {
   const out = [];
-  for (const k of keywords.map((x) => x.toLowerCase())) {
-    for (const c of inventory.components ?? []) if (c.name.toLowerCase() === k) out.push(`${c.name}@${c.version}`);
-    for (const p of inventory.packages ?? []) if (p.name.toLowerCase() === k) out.push(`${p.name}@${p.version}`);
+  for (const k of keywords) {
+    const lower = k.toLowerCase();
+    const src = COMPONENT_SOURCES[k] ?? {
+      components: (name) => name.toLowerCase() === lower,
+      packages: (name) => name.toLowerCase() === lower,
+    };
+    const found = [];
+    if (src.components) for (const c of inventory.components ?? []) if (src.components(c.name)) found.push(`${c.name}@${c.version}`);
+    if (src.packages) for (const p of inventory.packages ?? []) if (src.packages(p.name)) found.push(`${p.name}@${p.version}`);
+    out.push(...(found.length ? found : [`${k}@-`]));
   }
   return [...new Set(out)].sort();
+}
+
+/** YYYY-MM-DD の実在する日付か */
+function isValidDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s;
 }
 
 /**
@@ -257,7 +290,7 @@ export function applyAcks(results, inventory, acks, today) {
       if (r.verdict === 'AFFECTED') warnings.push(`${r.item.guid}: 「影響あり」は確認記録では打ち消せません`);
       return r;
     }
-    const until = Date.parse(`${ack.until}T00:00:00Z`);
+    const until = isValidDate(ack.until) ? Date.parse(`${ack.until}T00:00:00Z`) : NaN;
     if (Number.isNaN(until) || until < t) {
       warnings.push(`${r.item.guid}: 確認記録の期限 (${ack.until}) が切れています`);
       return r;
@@ -268,8 +301,8 @@ export function applyAcks(results, inventory, acks, today) {
     }
     const now = componentVersions(inventory, r.keywords);
     const acked = [...(ack.versions ?? [])].sort();
-    if (now.length === 0 || now.join(',') !== acked.join(',')) {
-      warnings.push(`${r.item.guid}: 版が確認時から変わったので再確認が必要です（今: ${now.join(', ') || 'なし'}）`);
+    if (now.join(',') !== acked.join(',')) {
+      warnings.push(`${r.item.guid}: 版が確認時から変わったので再確認が必要です（今: ${now.join(', ')}）`);
       return r;
     }
     return { ...r, verdict: 'ACKED', ack };
@@ -292,8 +325,9 @@ export function parseReportStatus(report) {
  * - OSV に問い合わせできなかったら ACTION_REQUIRED（機械判定ができていないため）
  * - 「要確認」が残っていれば、Claude が STATUS: OK と答えたときだけ OK。Claude が動かなかった・答えが壊れていたら ACTION_REQUIRED
  */
-export function decide({ results, findings, osvError, report, claudeRan }) {
+export function decide({ results, findings, osvError, report, claudeRan, reportProblem = null }) {
   const reasons = [];
+  if (reportProblem) reasons.push(reportProblem);
   const affected = results.filter((r) => r.verdict === 'AFFECTED');
   if (affected.length) reasons.push(`Zero Wire の記事 ${affected.length} 件が、使っている版に影響します`);
   if (findings.length) reasons.push(`OSV で未修正の脆弱性が ${findings.length} 件あります`);
@@ -309,6 +343,25 @@ export function decide({ results, findings, osvError, report, claudeRan }) {
     }
   }
   return { status: reasons.length ? 'ACTION_REQUIRED' : 'OK', reasons, claudeStatus };
+}
+
+export const MAX_REPORT_CHARS = 20_000;
+const SECRET_RE = /(sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
+
+/**
+ * Claude の report.md を Issue やサマリーに載せる前の確認。
+ * トークンらしい文字列があれば本文は載せない（RSS 経由のプロンプトインジェクションで秘密を書かせる攻撃への備え）
+ */
+export function sanitizeReport(report) {
+  if (report == null) return { text: null, problem: null };
+  if (SECRET_RE.test(report)) return { text: null, problem: 'report.md にトークンらしい文字列があったため、本文を載せていません' };
+  if (report.length > MAX_REPORT_CHARS) return { text: `${report.slice(0, MAX_REPORT_CHARS)}\n\n…（長いので省略）`, problem: null };
+  return { text: report, problem: null };
+}
+
+/** 外から来た文字列を Issue に載せるとき、メンションと HTML タグを無効にする */
+export function neutralize(text) {
+  return text.replace(/@(?=[A-Za-z0-9_-])/g, '@\u200b').replace(/</g, '&lt;');
 }
 
 /** 同じ内容で毎日コメントしないための指紋 */
@@ -366,6 +419,8 @@ export function renderFacts({ results, findings, osvError, feedError, warnings =
   return `${lines.join('\n').trim()}\n`;
 }
 
+export const MAX_ISSUE_CHARS = 60_000;
+
 /** Issue 本文・コメント */
 export function renderIssue({ decision, facts, report, fp, runUrl }) {
   const lines = [
@@ -378,13 +433,15 @@ export function renderIssue({ decision, facts, report, fp, runUrl }) {
     '',
     '<details><summary>機械判定の結果</summary>',
     '',
-    facts,
+    neutralize(facts),
     '</details>',
   ];
-  if (report) lines.push('', '<details><summary>Claude の評価 (report.md)</summary>', '', report, '</details>');
+  if (report) lines.push('', '<details><summary>Claude の評価 (report.md)</summary>', '', neutralize(report), '</details>');
   lines.push(
     '',
     '「要確認」を確認して問題なければ、`.github/zero-wire-ack.json` に guid・今の版・期限（90日以内）を書くと次回から打ち消されます。「影響あり」は依存を更新して解消してください（Renovate の security PR があればそれをマージ）。',
   );
-  return `${lines.join('\n').trim()}\n`;
+  const body = lines.join('\n').trim();
+  // GitHub の本文の上限 (65536 文字) を超えないように切り詰める
+  return body.length > MAX_ISSUE_CHARS ? `${body.slice(0, MAX_ISSUE_CHARS)}\n\n…（長いので省略。全文は実行ログのサマリーを見てください）\n` : `${body}\n`;
 }

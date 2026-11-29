@@ -6,7 +6,9 @@
 
 - `inventory/summary.md` … このアプリで使っているコンポーネントと直接依存の版（全パッケージは `inventory/inventory.json`）
 - `facts/summary.md` … スクリプトによる機械判定の結果。「影響あり」「要確認」「該当なし」「確認済み（ack）」と、OSV で見つかった未修正の脆弱性
-- `zero-wire/items/*.md` … 「要確認」「影響あり」の記事の本文
+- `zero-wire/items/index.md` … 評価対象の記事の一覧。各記事の本文は `zero-wire/items/<slug>.md`
+
+これら以外のファイルは読めない。Glob・Grep・Bash も使えない。
 
 ## やること
 

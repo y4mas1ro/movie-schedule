@@ -15,6 +15,10 @@ import {
   parseRss,
   parseVersionsTf,
   parseWorkflow,
+  componentVersions,
+  neutralize,
+  renderIssue,
+  sanitizeReport,
 } from './lib.mjs';
 
 const RSS = `<?xml version="1.0" encoding="UTF-8"?>
@@ -209,4 +213,62 @@ test('fingerprint: 中身が同じなら同じ、変われば変わる', () => {
   const c = { results: [{ verdict: 'NEEDS_REVIEW', item: { guid: 'z' } }], findings: [], osvError: null };
   assert.equal(fingerprint(a), fingerprint(b));
   assert.notEqual(fingerprint(a), fingerprint(c));
+});
+
+test('matchKeywords: 一般的な単語と同じ名前の依存（worker, hmac）は名前一致に使わない', () => {
+  const item = { title: 'nginx worker process HMAC bypass', description: '', categories: [] };
+  assert.deepEqual(matchKeywords(item, { ...inventory, direct: ['worker', 'hmac'] }), []);
+  assert.deepEqual(matchKeywords({ title: 'workers-rs panic', description: '', categories: [] }, inventory), ['workers-rs']);
+});
+
+test('componentVersions: 版の出どころを対応付け、無ければ 名前@- にする', () => {
+  const inv = {
+    components: [
+      { name: 'action actions/checkout', version: 'v4' },
+      { name: 'Cloudflare Workers', version: 'compatibility_date 2026-11-01' },
+      { name: 'Node.js', version: '22' },
+    ],
+    packages: [
+      { ecosystem: 'crates.io', name: 'worker', version: '0.9.0' },
+      { ecosystem: 'npm', name: 'svelte', version: '5.59.1' },
+    ],
+  };
+  assert.deepEqual(componentVersions(inv, ['GitHub Actions']), ['action actions/checkout@v4']);
+  assert.deepEqual(componentVersions(inv, ['Cloudflare D1']), ['Cloudflare Workers@compatibility_date 2026-11-01']);
+  assert.deepEqual(componentVersions(inv, ['workers-rs']), ['worker@0.9.0']);
+  assert.deepEqual(componentVersions(inv, ['Svelte', 'Node.js']), ['Node.js@22', 'svelte@5.59.1']);
+  assert.deepEqual(componentVersions(inv, ['Vite']), ['Vite@-']);
+});
+
+test('applyAcks: 版を表すものが無いキーワードも 名前@- で打ち消せる・存在しない日付は無効', () => {
+  const item = { guid: 'gha@1', title: 'tj-actions compromise in GitHub Actions', description: '', categories: [], ids: [] };
+  const { results } = classify({ items: [item], inventory: { components: [], direct: [], packages: [] }, osvHits: [] });
+  assert.deepEqual(results[0].keywords, ['GitHub Actions']);
+  const ack = { guid: 'gha@1', versions: ['GitHub Actions@-'], until: '2026-12-31' };
+  assert.equal(applyAcks(results, { components: [], packages: [] }, [ack], '2026-11-29').results[0].verdict, 'ACKED');
+  const bad = applyAcks(results, { components: [], packages: [] }, [{ ...ack, until: '2026-02-30' }], '2026-01-29');
+  assert.equal(bad.results[0].verdict, 'NEEDS_REVIEW');
+});
+
+test('sanitizeReport: トークンらしい文字列があれば本文を捨て、長すぎれば切る', () => {
+  assert.equal(sanitizeReport(null).text, null);
+  assert.equal(sanitizeReport('STATUS: OK').text, 'STATUS: OK');
+  const leaked = sanitizeReport('STATUS: OK\nghs_' + 'a'.repeat(36));
+  assert.equal(leaked.text, null);
+  assert.match(leaked.problem, /トークン/);
+  assert.equal(sanitizeReport('sk-ant-oat01-abcdefghijklmnop').text, null);
+  assert.ok(sanitizeReport('x'.repeat(30_000)).text.length < 21_000);
+  // 問題があれば Claude が OK でも ACTION_REQUIRED
+  const d = decide({ results: [], findings: [], osvError: null, report: null, claudeRan: false, reportProblem: leaked.problem });
+  assert.equal(d.status, 'ACTION_REQUIRED');
+});
+
+test('renderIssue: メンションとタグを無効にし、長すぎる本文は切る', () => {
+  assert.equal(neutralize('@octocat </details>'), '@\u200boctocat &lt;/details>');
+  const decision = { reasons: ['x'] };
+  const body = renderIssue({ decision, facts: '@someone', report: '<img src=x>', fp: 'abc', runUrl: '' });
+  assert.match(body, /zero-wire-fingerprint: abc/);
+  assert.ok(!body.includes('@someone'));
+  assert.ok(!body.includes('<img'));
+  assert.ok(renderIssue({ decision, facts: 'y'.repeat(70_000), report: null, fp: 'a', runUrl: '' }).length < 61_000);
 });

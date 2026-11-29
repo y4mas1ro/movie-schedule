@@ -60,10 +60,22 @@ try {
   osvError = String(e.message ?? e);
 }
 
-const acks = existsSync('.github/zero-wire-ack.json') ? JSON.parse(readFileSync('.github/zero-wire-ack.json', 'utf8')).acks ?? [] : [];
+let acks = [];
+const ackErrors = [];
+if (existsSync('.github/zero-wire-ack.json')) {
+  try {
+    acks = JSON.parse(readFileSync('.github/zero-wire-ack.json', 'utf8')).acks ?? [];
+    if (!Array.isArray(acks)) throw new Error('acks が配列ではありません');
+  } catch (e) {
+    acks = [];
+    ackErrors.push(`.github/zero-wire-ack.json を読めないので確認記録を使わずに判定します (${e.message})`);
+  }
+}
 const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); // JST
 const classified = classify({ items, inventory, osvHits });
-const { results, warnings } = applyAcks(classified.results, inventory, acks, today);
+const applied = applyAcks(classified.results, inventory, acks, today);
+const results = applied.results;
+const warnings = [...ackErrors, ...applied.warnings];
 const facts = { today, feedError, osvError, warnings, results, findings: classified.findings };
 
 mkdirSync('facts', { recursive: true });
@@ -71,6 +83,10 @@ mkdirSync('zero-wire/items', { recursive: true });
 writeFileSync('facts/facts.json', `${JSON.stringify(facts, null, 2)}\n`);
 writeFileSync('facts/summary.md', renderFacts(facts));
 const toReview = results.filter((r) => r.verdict === 'NEEDS_REVIEW' || r.verdict === 'AFFECTED');
+writeFileSync(
+  'zero-wire/items/index.md',
+  `# 評価対象の記事\n\n${toReview.map((r) => `- zero-wire/items/${itemSlug(r.item)}.md … ${r.item.title}`).join('\n') || '（なし）'}\n`,
+);
 for (const r of toReview) {
   writeFileSync(`zero-wire/items/${itemSlug(r.item)}.md`, `# ${r.item.title}\n\nguid: ${r.item.guid}\nlink: ${r.item.link}\n\n${r.item.text}\n`);
 }

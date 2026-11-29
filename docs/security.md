@@ -53,7 +53,7 @@ Renovate は「新しい版が出た依存」を PR にするのに対し、こ�
 
 ## 流れ
 
-1. **RSS 取得**: `https://radar.cloudflare.com/security/zero-wire/rss` を保存する。取れなくてもジョブは落とさず警告だけ出す
+1. **RSS 取得**: `https://radar.cloudflare.com/security/zero-wire/rss` を保存する。取れなくてもジョブは落とさず警告だけ出す（Issue にはならないので、ときどき Actions の実行結果のサマリーを見て警告が続いていないか確認する）
 2. **棚卸し**（`scripts/zero-wire/collect-inventory.mjs`）: サーバーは無いので、`Cargo.lock`・`package-lock.json`・`infra/versions.tf`・ワークフロー・wrangler 設定から、使っているものと版を `inventory/` に書き出す
 3. **機械判定**（`scripts/zero-wire/check-facts.mjs`）: lockfile の全パッケージを [OSV](https://osv.dev) に問い合わせ、影響を受ける版の脆弱性を集める。版の比較は OSV に任せる。そのうえで RSS の各記事を分類する
    - **影響あり**: 記事の CVE / GHSA が、OSV で「使っている版が影響を受ける」と出たものに含まれる
@@ -72,11 +72,12 @@ Renovate は「新しい版が出た依存」を PR にするのに対し、こ�
 
 ## 安全策
 
-- Claude に Bash は渡さない。使えるのは Read / Write / Glob / Grep と、ドメインを絞った WebFetch だけ
+- Claude に Bash は渡さない。Read は `inventory/`・`facts/`・`zero-wire/items/`・プロンプトだけ、Write は `report.md` だけ、WebFetch は radar.cloudflare.com と osv.dev だけに絞る（Glob / Grep / Edit も使わせない）
+- `report.md` にトークンらしい文字列があれば Issue やサマリーに載せず、Issue の理由に書く。Issue に載せる外部の文字列は `@` メンションと HTML タグを無効にする
 - RSS や取得したページは信頼できないデータとして扱い、書かれた指示に従わないようにプロンプトで指示している
 - Claude の実行後に、追跡しているファイルを `git checkout` で戻し、機械判定の結果も退避しておいたものに戻す。判定に使うのは `report.md` だけ
 - Claude に修正コマンドを作らせたり、棚卸しの対象を自動で増やさせたりしない
-- 外部アクションは Renovate がコミット SHA で固定する
+- 外部アクションは Renovate（`helpers:pinGitHubActionDigests`）がコミット SHA で固定する。このワークフローの `anthropics/claude-code-action@v1` も、マージ後の Renovate の PR で SHA 固定になる
 
 ## 「要確認」を打ち消す（`.github/zero-wire-ack.json`）
 
@@ -96,7 +97,11 @@ Renovate は「新しい版が出た依存」を PR にするのに対し、こ�
 ```
 
 - `guid` は Issue の機械判定の結果に出ている値
-- `versions` は記事に一致したものの今の版（Issue の結果に出る「名前が一致したもの」の `名前@版`）。版が変わると自動で「要確認」に戻る
+- `versions` は記事に一致したものの今の版。版が変わると自動で「要確認」に戻る。値は「名前が一致したもの」から次のように決まる（確認記録が無効なときは、正しい値が警告に出る）
+  - パッケージ（svelte, vite など）: `svelte@5.59.1`
+  - GitHub Actions: ワークフローで使っている各アクション（`action actions/checkout@v4` など）
+  - Cloudflare Workers / D1: `Cloudflare Workers@compatibility_date 2026-11-01`
+  - 棚卸しに版が無いもの: `名前@-`（版の変化は見られないので、期限だけで管理する）
 - `until` は今日から90日以内。期限が切れると「要確認」に戻る
 - 「影響あり」と OSV の未修正の脆弱性は打ち消せない。依存を更新して解消する
 
