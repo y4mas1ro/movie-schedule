@@ -1,0 +1,56 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "依存の更新は週1でまとめ、脆弱性の修正はすぐに PR を作る。詳細は docs/security.md",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":timezone(Asia/Tokyo)"
+  ],
+  "schedule": ["before 9am on monday"],
+  "rangeStrategy": "pin",
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 5,
+  "dependencyDashboard": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 9am on the first day of the month"]
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["security"],
+    "schedule": ["at any time"]
+  },
+  "osvVulnerabilityAlerts": true,
+  "packageRules": [
+    {
+      "description": "Astro と Svelte はまとめて上げる",
+      "matchPackageNames": ["astro", "@astrojs/**", "svelte"],
+      "groupName": "astro and svelte"
+    },
+    {
+      "description": "api と web の wrangler は同じ版にそろえる",
+      "matchPackageNames": ["wrangler"],
+      "groupName": "wrangler"
+    },
+    {
+      "description": "Rust の crate",
+      "matchManagers": ["cargo"],
+      "groupName": "rust crates"
+    },
+    {
+      "description": "GitHub Actions",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    },
+    {
+      "description": "Terraform の Cloudflare プロバイダー",
+      "matchManagers": ["terraform"],
+      "groupName": "terraform"
+    },
+    {
+      "description": "メジャー更新はグループから外して個別の PR で確認する",
+      "matchUpdateTypes": ["major"],
+      "groupName": null
+    }
+  ]
+}
