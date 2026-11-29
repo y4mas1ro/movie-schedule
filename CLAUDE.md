@@ -13,6 +13,7 @@
 - `infra/` … Terraform（公式 Cloudflare プロバイダー）で D1・Worker の作成と設定を管理。コード・vars・バインディング・secret のデプロイは wrangler のまま
 - `web/` … Astro (静的出力) + Svelte 5 コンポーネント。Cloudflare Pages にデプロイ
 - データ投入は Claude Code のスケジューラが `POST /api/movies` を叩く（手順は `docs/scheduler.md`）
+- 依存の更新と脆弱性の修正 PR は Renovate（`renovate.json`、Dependabot alerts を読む）が作る（`docs/security.md`）
 - Issue からの実装は `.claude/skills/issue-to-pr`（実装→`code-reviewer` エージェントでレビュー→修正を繰り返し→PR）で行う
 
 ## Issue から作業するときのルール
