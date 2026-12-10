@@ -11,6 +11,6 @@
     "ci:preview": "echo 'Preview build is disabled for this repository (see README). Skipping.'"
   },
   "devDependencies": {
-    "wrangler": "4.166.0"
+    "wrangler": "4.173.1"
   }
 }
